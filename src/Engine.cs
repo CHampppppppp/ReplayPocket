@@ -303,7 +303,7 @@ sealed class Engine
                         sound.Join(1500);
                 }
                 if (audioError != null && !stopped)
-                    throw new IOException("音频管道中断", audioError);
+                    throw new IOException("音频管道中断，" + audioError.Message, audioError);
             }
             finally
             {

@@ -1,11 +1,144 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Diagnostics;
 using System.Linq;
 
-// Align the two devices by their WASAPI packet timestamps, even when the render device is silent.
+// WASAPI's device position counts sample frames. Use timestamps to anchor the
+// stream, not to move each packet independently (which creates clicks).
+sealed class PacketClock
+{
+    readonly int rate;
+    long nextDevice, nextOutput, remainder;
+    bool started, havePosition;
+    double drift;
+
+    public PacketClock(int sampleRate)
+    {
+        rate = sampleRate;
+    }
+
+    public long Place(long position, int frames, int flags, long stamp, long now, out int length)
+    {
+        const int Discontinuity = 1, TimestampError = 4;
+        bool valid = (flags & TimestampError) == 0 && Math.Abs(stamp - now) <= Mix.Rate;
+        bool gap = (flags & Discontinuity) != 0 || (valid && havePosition && position != nextDevice);
+        // Loopback may stop delivering packets during silence. Preserve that gap.
+        if (!started || gap || (valid && Math.Abs(stamp - nextOutput) > Mix.Rate / 20))
+        {
+            long anchor = valid ? stamp : now - (long)frames * Mix.Rate / rate;
+            nextOutput = started ? Math.Max(nextOutput, anchor) : anchor;
+            remainder = rate / 2;
+            drift = 0;
+        }
+        else if (valid)
+        {
+            // Follow sustained clock drift gradually. Resample a packet by one
+            // frame instead of inserting silence or adding two samples together.
+            drift += (stamp - nextOutput - drift) / 100;
+        }
+
+        long scaled = remainder + (long)frames * Mix.Rate;
+        length = (int)(scaled / rate);
+        remainder = scaled % rate;
+        if (length > 1 && Math.Abs(drift) > Mix.Rate / 1000)
+        {
+            int correction = Math.Sign(drift);
+            length += correction;
+            drift -= correction;
+        }
+        started = true;
+        havePosition = valid;
+        nextDevice = position + frames;
+        long start = nextOutput;
+        nextOutput += length;
+        return start;
+    }
+}
+
+// One producer and one consumer. A blocked FFmpeg pipe must never stall
+// WASAPI reads. Slots are reused and stay reserved until Write completes.
+sealed class AudioWriter : IDisposable
+{
+    // Allow the encoder's eight-second progress watchdog to handle a stalled
+    // video stream first. Allocate only the blocks actually needed by the pipe.
+    internal const int Capacity = 10 * Mix.Rate / Mix.Chunk;
+    readonly Queue<byte[]> pending = new Queue<byte[]>();
+    readonly Stack<byte[]> spare = new Stack<byte[]>();
+    readonly Stream output;
+    readonly Thread worker;
+    bool closed;
+    Exception error;
+
+    public AudioWriter(Stream output)
+    {
+        this.output = output;
+        worker = new Thread(Drain) { IsBackground = true, Name = "ReplayPocket PCM" };
+        worker.Start();
+    }
+
+    public void Enqueue(byte[] data)
+    {
+        lock (pending)
+        {
+            if (error != null)
+                throw new IOException("音频写入失败", error);
+            if (closed)
+                throw new ObjectDisposedException("AudioWriter");
+            // A sustained stall follows Engine's normal encoder recovery path.
+            if (pending.Count == Capacity)
+                throw new IOException("音频写入队列已满");
+            byte[] slot = spare.Count == 0 ? new byte[Mix.Chunk * 8] : spare.Pop();
+            Buffer.BlockCopy(data, 0, slot, 0, slot.Length);
+            pending.Enqueue(slot);
+            if (pending.Count == 1)
+                Monitor.Pulse(pending);
+        }
+    }
+
+    void Drain()
+    {
+        try
+        {
+            while (true)
+            {
+                byte[] slot;
+                lock (pending)
+                {
+                    while (!closed && pending.Count == 0)
+                        Monitor.Wait(pending);
+                    if (pending.Count == 0)
+                        return;
+                    slot = pending.Peek();
+                }
+                output.Write(slot, 0, slot.Length);
+                lock (pending)
+                {
+                    spare.Push(pending.Dequeue());
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (pending) error = ex;
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (pending)
+        {
+            closed = true;
+            Monitor.Pulse(pending);
+        }
+        // Engine owns the pipe and kills the encoder on stop or failure.
+        worker.Join(500);
+    }
+}
+
+// Mix the two sources on a common 48 kHz timeline.
 sealed class Mix
 {
     public const int Rate = 48000, Chunk = 480;
@@ -14,9 +147,9 @@ sealed class Mix
     static readonly byte[] silence = new byte[Chunk * 8];
     long lastSample;
     public long Cursor { get; private set; }
-    public void Add(float[] samples, int frames, int channels, int rate, long start, bool mono)
+    public void Add(float[] samples, int frames, int channels, int length, long start, bool mono)
     {
-        if (rate == Rate && channels == 2 && !mono)
+        if (length == frames && channels == 2 && !mono)
         {
             int startIndex = (int)Math.Min(frames, Math.Max(0, Cursor - start));
             int endIndex = (int)Math.Min(frames, Cursor + Rate - start);
@@ -32,7 +165,6 @@ sealed class Mix
             }
             return;
         }
-        int length = (int)Math.Round((double)frames * Rate / rate);
         lastSample = Math.Max(lastSample, Math.Min(Cursor + Rate, start + length));
         for (int j = 0; j < length; j++)
         {
@@ -40,7 +172,7 @@ sealed class Mix
             if (frame < Cursor || frame >= Cursor + Rate)
                 continue;
             int dest = (int)(frame % Rate) * 2;
-            double offset = (double)j * rate / Rate;
+            double offset = (double)j * frames / length;
             int first = Math.Min(frames - 1, (int)offset), second = Math.Min(first + 1, frames - 1);
             float t = (float)(offset - first);
             int a = first * channels, b = second * channels;
@@ -52,14 +184,14 @@ sealed class Mix
             ring[dest + 1] += right;
         }
     }
-    public void Flush(Stream stream, long end)
+    public void Flush(Action<byte[]> write, long end)
     {
         while (Cursor + Chunk <= end)
         {
             // WASAPI loopback stops delivering packets on a silent desktop. Keep
             // timestamps advancing without mixing or clearing empty samples.
             if (Cursor >= lastSample)
-                stream.Write(silence, 0, silence.Length);
+                write(silence);
             else
             {
                 int pos = (int)(Cursor % Rate) * 2;
@@ -73,7 +205,7 @@ sealed class Mix
                 }
                 Buffer.BlockCopy(ring, pos * sizeof(float), output, 0, output.Length);
                 Array.Clear(ring, pos, Chunk * 2);
-                stream.Write(output, 0, output.Length);
+                write(output);
             }
             Cursor += Chunk;
         }
@@ -88,6 +220,7 @@ sealed class Source : IDisposable
     IAudioClient client;
     ICapture capture;
     int rate, channels;
+    PacketClock clock;
     float[] data;
     short[] pcm;
     string id;
@@ -139,6 +272,7 @@ sealed class Source : IDisposable
         }
         iid = typeof(ICapture).GUID;
         client.GetService(ref iid, out capture);
+        clock = new PacketClock(rate);
         client.Start();
     }
     public void Read(Mix mix, long now, long origin)
@@ -186,6 +320,9 @@ sealed class Source : IDisposable
                 capture.GetBuffer(out ptr, out n, out flags, out position, out qpc);
                 try
                 {
+                    long stamp = (long)Math.Round((qpc / 10000000.0 - origin / (double)Stopwatch.Frequency) * Mix.Rate);
+                    int length;
+                    long at = clock.Place(position, n, flags, stamp, now, out length);
                     if ((flags & 2) == 0 && n > 0)
                     {
                         if (pcm == null)
@@ -196,11 +333,7 @@ sealed class Source : IDisposable
                             for (int i = 0; i < n * channels; i++)
                                 data[i] = pcm[i] / 32768f;
                         }
-                        long at =
-                            (long)Math.Round((qpc / 10000000.0 - origin / (double)Stopwatch.Frequency) * Mix.Rate);
-                        if ((flags & 4) != 0 || Math.Abs(at - now) > Mix.Rate)
-                            at = now - (long)n * Mix.Rate / rate;
-                        mix.Add(data, n, channels, rate, at, mic);
+                        mix.Add(data, n, channels, length, at, mic);
                     }
                 }
                 finally
@@ -242,9 +375,11 @@ static class Audio
 {
     public static void Pump(Stream output, string render, string mic, Func<bool> stop, Action<string> status)
     {
-        using (var playback = new Source(false, render)) using (var input = new Source(true, mic))
+        using (var playback = new Source(false, render)) using (var input = new Source(true, mic)) using (
+            var writer = new AudioWriter(output))
         {
             var mix = new Mix();
+            Action<byte[]> enqueue = writer.Enqueue;
             long origin = Stopwatch.GetTimestamp();
             while (!stop())
             {
@@ -254,7 +389,7 @@ static class Audio
                 status(playback.Warning == null ? input.Warning
                        : input.Warning == null  ? playback.Warning
                                                 : "声音设备不可用");
-                mix.Flush(output, now - Mix.Rate / 12);
+                mix.Flush(enqueue, now - Mix.Rate / 12);
                 // Poll well within the 200 ms device buffer and the 83 ms mixing delay.
                 Thread.Sleep(30);
             }

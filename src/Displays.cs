@@ -47,6 +47,12 @@ sealed class Display
             return Fps.ToString("0.##");
         }
     }
+    public string FormatText
+    {
+        get {
+            return VideoWidth + " × " + VideoHeight + " · " + FpsText + " FPS";
+        }
+    }
     double Ratio
     {
         get {

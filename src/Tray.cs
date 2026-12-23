@@ -36,7 +36,7 @@ partial class Tray : Form
     bool locked, busy, hot, closing, failed;
     long last;
     string lastStatus = "";
-    string summaryText, noticeText, noticeDetail;
+    string summaryText, noticeText, noticeDetail, videoFormat;
     int height, width;
     DateTime retry;
     // Render at the size the shell requests. No icon allocation on the timer's normal path.
@@ -169,8 +169,11 @@ partial class Tray : Form
     {
         if (status == null)
             return;
-        if (status.AccessibleName != summaryText)
-            status.AccessibleName = summaryText;
+        if (status.Text != videoFormat)
+            status.Text = videoFormat;
+        string accessible = string.IsNullOrEmpty(videoFormat) ? summaryText : summaryText + " " + videoFormat;
+        if (status.AccessibleName != accessible)
+            status.AccessibleName = accessible;
         if (statusDetail.Text != lastStatus)
             statusDetail.Text = lastStatus;
     }
@@ -308,6 +311,7 @@ partial class Tray : Form
             engine = null;
         }
         last = 0;
+        videoFormat = "";
         retry = DateTime.MinValue;
         Tick();
     }
@@ -324,6 +328,7 @@ partial class Tray : Form
             Engine.Log(error);
         }
         failed = true;
+        videoFormat = "";
         retry = DateTime.UtcNow.AddSeconds(12);
         State("未录制 · 等待重试", Indicator.Error);
     }
@@ -372,6 +377,7 @@ partial class Tray : Form
                 selectedScreen = Display.Select(Display.All(), options.ScreenId).WithLimits(options);
                 width = selectedScreen.VideoWidth;
                 height = selectedScreen.VideoHeight;
+                videoFormat = selectedScreen.FormatText;
                 lastWarning = null;
                 lastCount = -1;
                 engine = new Engine(selectedScreen, options.Output, options.Input, options.ReplayMinutes);
@@ -415,16 +421,23 @@ partial class Tray : Form
     }
     void Save()
     {
-        if (closing || busy)
+        if (closing || locked || busy)
             return;
+        string deviceName = selectedScreen == null ? null : selectedScreen.DeviceName;
         if (engine == null || engine.done)
         {
+            savedToast.Show(deviceName, SavedToast.State.Empty);
             Notify("尚未缓存", "请确认托盘图标为绿色", true);
             return;
         }
         var current = engine;
-        string deviceName = selectedScreen.DeviceName;
+        savedToast.Show(deviceName, SavedToast.State.Saving);
         SetSaving(true);
+        if (flash.Enabled)
+        {
+            flash.Stop();
+            UpdateIcon();
+        }
         current.saving = 1;
         string folder = options.Folder;
         int seconds = options.ReplayMinutes * 60;
@@ -445,15 +458,18 @@ partial class Tray : Form
                 try
                 {
                     BeginInvoke((Action)delegate {
+                        if (closing)
+                            return;
                         SetSaving(false);
+                        if (!locked)
+                            savedToast.Show(deviceName, error == null ? SavedToast.State.Saved : SavedToast.State.Failed,
+                                            current.SavedSeconds);
                         if (error == null)
                         {
                             Notify("回放已保存", name);
                             flash.Stop();
                             flash.Start();
                             UpdateIcon();
-                            if (!locked && !closing)
-                                savedToast.ShowSaved(deviceName, current.SavedSeconds);
                         }
                         else
                             Notify("无法保存", error, true);

@@ -80,6 +80,10 @@ class Test
         Check(low.VideoWidth == 1920 && low.VideoHeight == 1080 && low.Fps == 30 &&
                   low.Filter.Contains("gfxcapture=hmonitor=42") && low.Filter.Contains("max_framerate=30"),
               "manual limits");
+        Check(low.FormatText == "1920 × 1080 · 30 FPS" &&
+                  fast.WithLimits(defaults).FormatText == "2560 × 1440 · 60 FPS" &&
+                  frac.FormatText == "1920 × 1080 · " + (59.94).ToString("0.##") + " FPS",
+              "tray shows effective recording parameters");
         var onlyFps = fast.WithLimits(new Preferences { FrameRateLimit = 24 });
         Check(onlyFps.VideoWidth == 2560 && onlyFps.Rate == "24" && onlyFps.Filter.Contains("framerate=24"),
               "fps only");
@@ -112,20 +116,114 @@ class Test
             stereo[2 * i] = .125f;
             stereo[2 * i + 1] = -.125f;
         }
-        mix.Add(stereo, 480, 2, 48000, 0, false);
-        mix.Add(Enumerable.Repeat(.25f, 441).ToArray(), 441, 1, 44100, 0, true);
-        mix.Add(Enumerable.Repeat(2f, 160).ToArray(), 160, 1, 16000, 480, true);
+        mix.Add(stereo, 480, 2, 480, 0, false);
+        mix.Add(Enumerable.Repeat(.25f, 441).ToArray(), 441, 1, 480, 0, true);
+        mix.Add(Enumerable.Repeat(2f, 160).ToArray(), 160, 1, 480, 480, true);
         using (var memory = new MemoryStream())
         {
-            mix.Flush(memory, 1440);
+            mix.Flush(data => memory.Write(data, 0, data.Length), 1440);
             var raw = memory.ToArray();
             Check(raw.Length == 1440 * 8 && BitConverter.ToSingle(raw, 0) == .375f &&
                       BitConverter.ToSingle(raw, 4) == .125f && BitConverter.ToSingle(raw, 479 * 8) == .375f &&
                       BitConverter.ToSingle(raw, 480 * 8) == 1f && BitConverter.ToSingle(raw, 960 * 8) == 0f,
                   "mix, resample, clamp and silence");
         }
+        CheckPacketClock();
+        CheckAudioWriter();
         CheckAudioTimeline();
         Console.WriteLine("Settings, routing and mixing passed");
+    }
+
+    static void CheckPacketClock()
+    {
+        var clock = new PacketClock(Mix.Rate);
+        int length;
+        for (int i = 0; i < 4000; i++)
+        {
+            long t = i * Mix.Chunk;
+            int flags = i == 0 ? 1 : i == 9 ? 2 : i == 20 ? 4 : 0;
+            long stamp = i == 0 ? 0 : i == 20 ? -100000 : t + (i % 2 == 0 ? 28 : -28);
+            Check(clock.Place(t + 960, Mix.Chunk, flags, stamp, t + 1440, out length) == t && length == Mix.Chunk,
+                  "timestamp jitter must not overlap packets or insert silence");
+        }
+        long resumed = 4000 * Mix.Chunk + 7200;
+        Check(clock.Place(3000000, 960, 1, resumed, resumed + 960, out length) == resumed && length == 960,
+              "preserve a real audio gap");
+        Check(clock.Place(3000960, 480, 0, resumed + 960 + Mix.Rate, resumed + 960 + Mix.Rate, out length) ==
+                  resumed + 960 + Mix.Rate,
+              "loopback resumed after silence");
+
+        clock = new PacketClock(44100);
+        long next = 0;
+        for (int i = 0; i < 441; i++)
+        {
+            Check(clock.Place(i * 100, 100, 0, next, next + 120, out length) == next, "resampler continuity");
+            next += length;
+        }
+        Check(next == Mix.Rate, "fractional frames carried across packets");
+
+        foreach (int sign in new[] { -1, 1 })
+        {
+            clock = new PacketClock(Mix.Rate);
+            next = 0;
+            for (int i = 0; i < 30000; i++)
+            {
+                long t = i * Mix.Chunk, stamp = t + sign * (i / 20);
+                Check(clock.Place(t, Mix.Chunk, 0, stamp, stamp + 960, out length) == next &&
+                          Math.Abs(length - Mix.Chunk) <= 1 && Math.Abs(next - stamp) < 100,
+                      "gradual drift correction");
+                next += length;
+            }
+        }
+    }
+
+    sealed class DelayedStream : MemoryStream
+    {
+        public readonly ManualResetEventSlim Gate = new ManualResetEventSlim(false);
+        public override void Write(byte[] bytes, int start, int count)
+        {
+            if (!Gate.Wait(3000))
+                throw new TimeoutException();
+            base.Write(bytes, start, count);
+        }
+    }
+    static void CheckAudioWriter()
+    {
+        using (var stream = new DelayedStream()) using (stream.Gate)
+        {
+            var block = new byte[Mix.Chunk * 8];
+            int limit = AudioWriter.Capacity;
+            Check(limit * Mix.Chunk >= 8 * Mix.Rate, "pipe can stall until the video watchdog runs");
+            using (var writer = new AudioWriter(stream))
+            {
+                try
+                {
+                    for (int i = 0; i < limit; i++)
+                    {
+                        block[0] = (byte)i;
+                        block[1] = (byte)(i >> 8);
+                        writer.Enqueue(block);
+                    }
+                    bool full = false;
+                    try
+                    {
+                        writer.Enqueue(block);
+                    }
+                    catch (IOException)
+                    {
+                        full = true;
+                    }
+                    Check(full, "stalled writer has bounded memory");
+                }
+                finally
+                {
+                    stream.Gate.Set();
+                }
+            }
+            Check(stream.Length == block.Length * limit, "drain all buffered audio");
+            for (int i = 0; i < limit; i++)
+                Check(BitConverter.ToUInt16(stream.GetBuffer(), i * block.Length) == i, "queued audio order and ownership");
+        }
     }
 
     static void CheckAudioTimeline()
@@ -139,10 +237,12 @@ class Test
             for (int second = 1; second <= 600; second++)
             {
                 long boundary = second * (long)Mix.Rate;
-                mixer.Flush(Stream.Null, boundary - Mix.Chunk);
-                mixer.Add(tone, 4, 2, Mix.Rate, boundary - 2, false);
+                mixer.Flush(bytes =>
+                            {},
+                            boundary - Mix.Chunk);
+                mixer.Add(tone, 4, 2, 4, boundary - 2, false);
                 packet.SetLength(0);
-                mixer.Flush(packet, boundary + 2 * Mix.Chunk);
+                mixer.Flush(bytes => packet.Write(bytes, 0, bytes.Length), boundary + 2 * Mix.Chunk);
                 byte[] data = packet.GetBuffer();
                 int edge = Mix.Chunk * 8;
                 Check(packet.Length == 3 * edge && BitConverter.ToSingle(data, edge - 16) == .5f &&
