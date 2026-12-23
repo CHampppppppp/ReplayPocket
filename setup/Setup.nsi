@@ -7,7 +7,7 @@ ManifestSupportedOS all
 !include "x64.nsh"
 !include "WinVer.nsh"
 
-!define VERSION "1.0.2"
+!define VERSION "1.0.3"
 !define APP "ReplayPocket"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\ReplayPocket"
@@ -95,7 +95,7 @@ Function Ready
     SendMessage $0 ${WM_SETFONT} $1 1
     ${NSD_CreateLabel} 6u 42u 95% 15u "默认按 Alt + F10 保存最近 5 分钟的回放。"
     Pop $0
-    ${NSD_CreateLabel} 6u 60u 95% 28u "启动后在托盘运行，持续缓存屏幕和系统声音。$\r$\n默认关闭麦克风，可在托盘菜单中调整。"
+    ${NSD_CreateLabel} 6u 60u 95% 28u "启动后在托盘运行，持续录制屏幕和系统声音。$\r$\n默认关闭麦克风，可在托盘菜单中调整。"
     Pop $0
     ${NSD_CreateCheckbox} 6u 104u 94% 14u "登录 Windows 时自动启动"
     Pop $Toggle

@@ -216,7 +216,7 @@ partial class Tray : Form
         notice.Enabled = false;
         notice.Visible = false;
         status.DropDownItems.Add(new ToolStripSeparator());
-        Add("重置缓存", Reset, status).ToolTipText = "清空未保存的回放并重新缓存";
+        Add("重置录制", Reset, status).ToolTipText = "清空未保存的回放并重新录制";
         Add("运行日志", () => Process.Start("notepad.exe", "\"" + Path.Combine(Engine.Root, "status.log") + "\""),
             status);
 
@@ -337,7 +337,7 @@ partial class Tray : Form
     {
         int count = engine.Count;
         bool lowSpace = engine.Short;
-        string warning = lowSpace ? "缓存空间不足" : engine.audioWarning;
+        string warning = lowSpace ? "录制空间不足" : engine.audioWarning;
         Indicator current = warning == null ? Indicator.Active : Indicator.Waiting;
         // Once the window is full, rotating files rarely changes anything visible.
         if (count == lastCount && warning == lastWarning && style.State == current)
@@ -350,7 +350,7 @@ partial class Tray : Form
         int seconds = count * ReplayWindow.SegmentSeconds;
         string duration = seconds / 60 + ":" + (seconds % 60).ToString("00");
         State(warning ?? "回放中", current,
-              width + "×" + height + " · " + selectedScreen.FpsText + " FPS · " + detail + " · 已缓存 " + duration);
+              width + "×" + height + " · " + selectedScreen.FpsText + " FPS · " + detail + " · 已录制 " + duration);
     }
     void Tick()
     {
@@ -382,7 +382,7 @@ partial class Tray : Form
                 lastCount = -1;
                 engine = new Engine(selectedScreen, options.Output, options.Input, options.ReplayMinutes);
                 last = 0;
-                State("正在缓存", Indicator.Waiting);
+                State("正在录制", Indicator.Waiting);
                 return;
             }
             if (engine.done)
@@ -427,7 +427,7 @@ partial class Tray : Form
         if (engine == null || engine.done)
         {
             savedToast.Show(deviceName, SavedToast.State.Empty);
-            Notify("尚未缓存", "请确认托盘图标为绿色", true);
+            Notify("尚未录制", "请确认托盘图标为绿色", true);
             return;
         }
         var current = engine;

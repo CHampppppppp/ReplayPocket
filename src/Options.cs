@@ -265,7 +265,7 @@ partial class Tray
         sound.Checked = options.Playback;
         outputDevices = Add("播放设备", null, audioMenu);
         audioMenu.DropDownItems.Add(new ToolStripSeparator());
-        mic = Add("声音输入", () => Change(p => p.Microphone = !p.Microphone, true), audioMenu, Symbol.Toggle);
+        mic = Add("麦克风输入", () => Change(p => p.Microphone = !p.Microphone, true), audioMenu, Symbol.Toggle);
         mic.ToolTipText = "录制麦克风或其他输入设备的声音";
         mic.Checked = options.Microphone;
         inputDevices = Add("输入设备", null, audioMenu);

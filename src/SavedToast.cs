@@ -104,7 +104,7 @@ sealed class SavedToast : NativeWindow, IDisposable
                     }
                     else
                     {
-                        text = state == State.Empty ? "尚未缓存回放" : "回放保存失败";
+                        text = state == State.Empty ? "尚未录制回放" : "回放保存失败";
                         g.DrawLine(mark, 29, 23, 29, 30);
                         g.DrawLine(mark, 29, 34, 29, 34.4f);
                     }
