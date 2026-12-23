@@ -1,0 +1,570 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Threading;
+using System.Linq;
+using Microsoft.Win32;
+
+partial class Tray : Form
+{
+    [DllImport("user32.dll")]
+    static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")]
+    static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")]
+    static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+    [DllImport("wtsapi32.dll")]
+    static extern bool WTSRegisterSessionNotification(IntPtr h, int f);
+    [DllImport("wtsapi32.dll")]
+    static extern bool WTSUnRegisterSessionNotification(IntPtr h);
+    const string run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string app = "ReplayPocket";
+    readonly System.Windows.Forms.Timer flash = new System.Windows.Forms.Timer { Interval = 1700 };
+    readonly SavedToast savedToast = new SavedToast();
+    readonly NotifyIcon tray = new NotifyIcon();
+    readonly ContextMenuStrip menu = new ContextMenuStrip();
+    readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+    readonly MenuStyle style = new MenuStyle();
+    Engine engine;
+    MenuRow status, statusDetail, notice, save, sound, startup;
+    bool locked, busy, hot, closing, failed;
+    long last;
+    string lastStatus = "";
+    string summaryText, noticeText, noticeDetail;
+    int height, width;
+    DateTime retry;
+    // Render at the size the shell requests. No icon allocation on the timer's normal path.
+    internal static Bitmap Mark(int size, Color color, Indicator state)
+    {
+        var b = new Bitmap(size, size);
+        using (var g = Graphics.FromImage(b)) using (var pen = new Pen(color, 1.8f)) using (var fill =
+                                                                                                new SolidBrush(color))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.ScaleTransform(size / 16f, size / 16f);
+            pen.StartCap = pen.EndCap = LineCap.Round;
+            pen.LineJoin = LineJoin.Round;
+            g.DrawArc(pen, 1.7f, 1.7f, 12.6f, 12.6f, -136, 305);
+            g.DrawLines(pen, new[] { new PointF(1.9f, 1.7f), new PointF(1.9f, 5.35f), new PointF(5.5f, 5.35f) });
+            switch (state)
+            {
+            case Indicator.Saved:
+                g.DrawLines(pen, new[] { new PointF(5.2f, 8.2f), new PointF(7.3f, 10.1f), new PointF(11.1f, 6.1f) });
+                break;
+            case Indicator.Locked:
+                g.DrawArc(pen, 6.4f, 5.3f, 3.2f, 3.6f, 180, 180);
+                g.FillRectangle(fill, 5.5f, 7.3f, 5.0f, 3.6f);
+                break;
+            case Indicator.Waiting:
+                g.FillEllipse(fill, 5.7f, 5.7f, 4.6f, 4.6f);
+                break;
+            case Indicator.Error:
+                g.DrawLine(pen, 8, 4.9f, 8, 8.2f);
+                g.FillEllipse(fill, 7, 10, 2, 2);
+                break;
+            default:
+                g.FillPolygon(fill, new[] { new PointF(6.4f, 4.8f), new PointF(11.8f, 8), new PointF(6.4f, 11.2f) });
+                break;
+            }
+        }
+        return b;
+    }
+
+    void UpdateIcon()
+    {
+        var state = flash.Enabled && style.State == Indicator.Active ? Indicator.Saved : style.State;
+        var old = tray.Icon;
+        using (var b = Mark(SystemInformation.SmallIconSize.Width, style.Signal(state), state))
+        {
+            IntPtr h = b.GetHicon();
+            try
+            {
+                tray.Icon = (Icon)Icon.FromHandle(h).Clone();
+            }
+            finally
+            {
+                DestroyIcon(h);
+            }
+        }
+        if (old != null)
+            old.Dispose();
+        if (status != null)
+            status.Invalidate();
+    }
+
+    void UpdateTheme()
+    {
+        if (closing || style == null || tray.Icon == null)
+            return;
+        bool dark = MenuStyle.SystemDark();
+        if (style.Dark == dark)
+            return;
+        style.SetPalette(dark);
+        UpdateIcon();
+        menu.Invalidate(true);
+    }
+
+    static bool Auto
+    {
+        get {
+            using (var key = Registry.CurrentUser.OpenSubKey(run)) return key != null &&
+                (string)key.GetValue(app) == "\"" + Application.ExecutablePath + "\"";
+        }
+        set {
+            using (var key = Registry.CurrentUser.CreateSubKey(run))
+            {
+                if (value)
+                    key.SetValue(app, "\"" + Application.ExecutablePath + "\"");
+                else
+                    key.DeleteValue(app, false);
+            }
+        }
+    }
+    MenuRow Add(string title, Action action = null, ToolStripMenuItem parent = null, Symbol symbol = Symbol.None)
+    {
+        var item = new MenuRow(style, title, symbol);
+        if (action != null)
+            item.Click += (s, e) =>
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception x)
+                {
+                    Notify("操作未完成", x.Message, true);
+                }
+            };
+        (parent == null ? menu.Items : parent.DropDownItems).Add(item);
+        return item;
+    }
+
+    void Notify(string title, string body, bool err = false)
+    {
+        if (closing)
+            return;
+        noticeText = DateTime.Now.ToString("HH:mm:ss") + "  " + title;
+        noticeDetail = body;
+        RefreshNotice();
+        if (err)
+            Engine.Log(title + " " + body);
+    }
+
+    void RefreshNotice()
+    {
+        if (notice == null || noticeText == null)
+            return;
+        notice.Text = noticeText;
+        notice.ToolTipText = noticeDetail;
+        notice.Visible = true;
+    }
+    void RefreshStatus()
+    {
+        if (status == null)
+            return;
+        if (status.AccessibleName != summaryText)
+            status.AccessibleName = summaryText;
+        if (statusDetail.Text != lastStatus)
+            statusDetail.Text = lastStatus;
+    }
+    void State(string summary, Indicator current, string detail = null)
+    {
+        if (closing)
+            return;
+        summaryText = summary;
+        if (style.State != current || tray.Icon == null)
+        {
+            style.State = current;
+            UpdateIcon();
+        }
+        string description = detail ?? summary;
+        if (lastStatus != description)
+        {
+            lastStatus = description;
+            tray.Text = "ReplayPocket · " + description.Substring(0, Math.Min(46, description.Length));
+        }
+        RefreshStatus();
+    }
+
+    void OpenFolder()
+    {
+        Directory.CreateDirectory(options.Folder);
+        Process.Start("explorer.exe", "\"" + options.Folder + "\"");
+    }
+
+    void BuildMenu()
+    {
+        style.Configure(menu);
+        menu.ShowImageMargin = true;
+        menu.ShowCheckMargin = false;
+        status = Add("", symbol: Symbol.Status);
+        status.AccessibleName = "录制状态";
+        status.Padding = new Padding(0, style.Px(1), 0, style.Px(1));
+        statusDetail = Add("正在准备", null, status, Symbol.Detail);
+        statusDetail.Enabled = false;
+        notice = Add("", null, status, Symbol.Detail);
+        notice.Enabled = false;
+        notice.Visible = false;
+        status.DropDownItems.Add(new ToolStripSeparator());
+        Add("重置缓存", Reset, status).ToolTipText = "清空未保存的回放并重新缓存";
+        Add("运行日志", () => Process.Start("notepad.exe", "\"" + Path.Combine(Engine.Root, "status.log") + "\""),
+            status);
+
+        menu.Items.Add(new ToolStripSeparator());
+        save = Add("保存回放", Save, symbol: Symbol.Save);
+        editKey = Add("保存快捷键…", EditShortcut, status);
+        KeyLabels();
+        Add("打开文件夹", OpenFolder, symbol: Symbol.Folder);
+
+        menu.Items.Add(new ToolStripSeparator());
+        AddOptions();
+        menu.Items.Add(new ToolStripSeparator());
+        startup = Add("开机自启", () =>
+                                  {
+                                      Auto = !Auto;
+                                      startup.Checked = Auto;
+                                  });
+        startup.Symbol = Symbol.Startup;
+        startup.Checked = Auto;
+        startup.ToolTipText = "登录 Windows 时自动启动";
+        Add("退出",
+            () =>
+            {
+                if (busy)
+                {
+                    Notify("正在保存", "请在保存完成后退出");
+                    return;
+                }
+                Shutdown();
+                Application.ExitThread();
+            },
+            symbol: Symbol.Power)
+            .ToolTipText = "退出会清空尚未保存的回放";
+    }
+
+    // The recording and global hotkey work without constructing any settings controls.
+    void OpenMenu(object sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (closing)
+            return;
+        if (status == null)
+        {
+            menu.SuspendLayout();
+            try
+            {
+                BuildMenu();
+                RefreshStatus();
+                RefreshNotice();
+                SetSaving(busy);
+            }
+            finally
+            {
+                menu.ResumeLayout(true);
+            }
+        }
+        UpdateTheme();
+        // WinForms initially cancels Opening for a previously empty menu.
+        e.Cancel = false;
+    }
+
+    Tray()
+    {
+        Text = "ReplayPocket.Tray";
+        ShowInTaskbar = false;
+        WTSRegisterSessionNotification(Handle, 0);
+        hot = RegisterSaveKey(saveKeyId, SaveKeys);
+        flash.Tick += (s, e) =>
+        {
+            flash.Stop();
+            if (!closing)
+                UpdateIcon();
+        };
+        menu.Opening += OpenMenu;
+        tray.ContextMenuStrip = menu;
+        tray.DoubleClick += (s, e) => Save();
+        State("正在启动", Indicator.Waiting);
+        tray.Visible = true;
+        if (!hot)
+            Notify(FormatKeys(SaveKeys) + " 被占用", "双击托盘图标也可保存回放", true);
+        Engine.Log("tray started, " + FormatKeys(SaveKeys) + "=" + hot + " audio=" + options.Playback +
+                   " auto=" + Auto);
+        timer.Interval = 1500;
+        timer.Tick += (s, e) => Tick();
+        timer.Start();
+        Tick();
+    }
+    void Reset()
+    {
+        if (engine != null)
+        {
+            engine.Stop();
+            engine = null;
+        }
+        last = 0;
+        retry = DateTime.MinValue;
+        Tick();
+    }
+    void Fail(string error)
+    {
+        if (engine != null)
+        {
+            engine.Stop();
+            engine = null;
+        }
+        if (!failed)
+        {
+            Notify("录制中断，稍后重试", error, true);
+            Engine.Log(error);
+        }
+        failed = true;
+        retry = DateTime.UtcNow.AddSeconds(12);
+        State("未录制 · 等待重试", Indicator.Error);
+    }
+    int lastCount = -1;
+    void UpdateCaptureStatus()
+    {
+        int count = engine.Count;
+        bool lowSpace = engine.Short;
+        string warning = lowSpace ? "缓存空间不足" : engine.audioWarning;
+        Indicator current = warning == null ? Indicator.Active : Indicator.Waiting;
+        // Once the window is full, rotating files rarely changes anything visible.
+        if (count == lastCount && warning == lastWarning && style.State == current)
+            return;
+        if (warning != null && warning != lastWarning)
+            Notify(warning, lowSpace ? "空间不足，暂时缩短回放" : "其他可用来源继续录制，正在重试", true);
+        lastCount = count;
+        lastWarning = warning;
+        string detail = warning ?? (options.Microphone ? "麦克风开" : "麦克风关");
+        int seconds = count * ReplayWindow.SegmentSeconds;
+        string duration = seconds / 60 + ":" + (seconds % 60).ToString("00");
+        State(warning ?? "回放中", current,
+              width + "×" + height + " · " + selectedScreen.FpsText + " FPS · " + detail + " · 已缓存 " + duration);
+    }
+    void Tick()
+    {
+        if (closing)
+            return;
+        if (!hot && !locked && !editing && RegisterSaveKey(saveKeyId, SaveKeys))
+        {
+            hot = true;
+            KeyLabels();
+            Notify(FormatKeys(SaveKeys) + " 已可用", "按下即可保存回放");
+        }
+        if (locked)
+        {
+            State("已锁屏", Indicator.Locked);
+            return;
+        }
+        var now = DateTime.UtcNow;
+        if (now < retry)
+            return;
+        try
+        {
+            if (engine == null)
+            {
+                selectedScreen = Display.Select(Display.All(), options.ScreenId).WithLimits(options);
+                width = selectedScreen.VideoWidth;
+                height = selectedScreen.VideoHeight;
+                lastWarning = null;
+                lastCount = -1;
+                engine = new Engine(selectedScreen, options.Output, options.Input, options.ReplayMinutes);
+                last = 0;
+                State("正在缓存", Indicator.Waiting);
+                return;
+            }
+            if (engine.done)
+            {
+                Fail(engine.error ?? "录制进程已停止");
+                return;
+            }
+            long seq = engine.Sequence;
+            if (seq > 0 && seq != last)
+            {
+                if (last == 0)
+                    Engine.Log("buffer ready " + width + "x" + height + " " + selectedScreen.FpsText + " fps, replay " +
+                               options.ReplayMinutes + " min");
+                last = seq;
+                failed = false;
+                UpdateCaptureStatus();
+            }
+            engine.CheckProgress();
+            if (engine.Recovering)
+            {
+                State(engine.Count > 0 ? "恢复中 · 可保存" : "正在重试", Indicator.Error);
+            }
+        }
+        catch (Exception x)
+        {
+            Fail(x.Message);
+        }
+    }
+    void SetSaving(bool saving)
+    {
+        busy = saving;
+        if (save == null)
+            return;
+        save.Enabled = !saving;
+        save.Text = saving ? "正在保存…" : "保存回放";
+    }
+    void Save()
+    {
+        if (closing || busy)
+            return;
+        if (engine == null || engine.done)
+        {
+            Notify("尚未缓存", "请确认托盘图标为绿色", true);
+            return;
+        }
+        var current = engine;
+        string deviceName = selectedScreen.DeviceName;
+        SetSaving(true);
+        current.saving = 1;
+        string folder = options.Folder;
+        int seconds = options.ReplayMinutes * 60;
+        string name = "Replay-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff") + ".mp4";
+        ThreadPool.QueueUserWorkItem(delegate {
+            string error = null;
+            try
+            {
+                current.Save(Path.Combine(folder, name), seconds);
+                Engine.Log("saved " + name);
+            }
+            catch (Exception x)
+            {
+                Engine.Log(x.ToString());
+                error = x.Message;
+            }
+            if (!closing)
+                try
+                {
+                    BeginInvoke((Action)delegate {
+                        SetSaving(false);
+                        if (error == null)
+                        {
+                            Notify("回放已保存", name);
+                            flash.Stop();
+                            flash.Start();
+                            UpdateIcon();
+                            if (!locked && !closing)
+                                savedToast.ShowSaved(deviceName, current.SavedSeconds);
+                        }
+                        else
+                            Notify("无法保存", error, true);
+                    });
+                }
+                catch
+                {
+                }
+        });
+    }
+    void Shutdown()
+    {
+        if (closing)
+            return;
+        closing = true;
+        timer.Stop();
+        flash.Dispose();
+        savedToast.Dispose();
+        tray.Visible = false;
+        var icon = tray.Icon;
+        tray.Dispose();
+        if (icon != null)
+            icon.Dispose();
+        menu.Dispose();
+        style.Dispose();
+        if (hot)
+            UnregisterHotKey(Handle, saveKeyId);
+        WTSUnRegisterSessionNotification(Handle);
+        if (engine != null)
+            engine.Stop(true);
+    }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x1a || m.Msg == 0x31a)
+            UpdateTheme();
+        if (m.Msg == 0x7e && timer.Enabled && !closing)
+        {
+            // Ignore mode switches that leave the selected output and encoded format unchanged.
+            try
+            {
+                var next = Display.Select(Display.All(), options.ScreenId).WithLimits(options);
+                if (engine == null || next.Id != selectedScreen.Id ||
+                    next.MonitorHandle != selectedScreen.MonitorHandle || next.Adapter != selectedScreen.Adapter ||
+                    next.Output != selectedScreen.Output || next.Width != selectedScreen.Width ||
+                    next.Height != selectedScreen.Height || next.Rate != selectedScreen.Rate)
+                    Reset();
+            }
+            catch (Exception ex)
+            {
+                Fail(ex.Message);
+            }
+        }
+        if (m.Msg == 0x312 && m.WParam.ToInt32() == saveKeyId)
+        {
+            if (!editing)
+                Save();
+            return;
+        }
+        if (m.Msg == 0x2b1 && (m.WParam.ToInt32() == 7 || m.WParam.ToInt32() == 8))
+        {
+            locked = m.WParam.ToInt32() == 7;
+            if (locked)
+                savedToast.Dismiss();
+            Reset();
+        }
+        if (m.Msg == 0x16 && m.WParam != IntPtr.Zero)
+            Shutdown();
+        if (m.Msg == 0x10 && !busy)
+        {
+            Shutdown();
+            Application.ExitThread();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+    [STAThread]
+    static void Main(string[] args)
+    {
+        SetProcessDPIAware();
+        Application.EnableVisualStyles();
+        bool first;
+        using (var gate = new Mutex(true, @"Local\ReplayPocket-5d8ec28b", out first))
+        {
+            if (!first)
+                return;
+            try
+            {
+                if (!File.Exists(Engine.FF))
+                    throw new Exception("缺少 bin\\ffmpeg.exe，请保留完整目录");
+                Directory.CreateDirectory(Engine.Root);
+                foreach (string d in Directory.GetDirectories(Engine.Root, "ring-*"))
+                    Engine.Clean(d);
+                if (args.Contains("--autostart"))
+                    Auto = true;
+                using (var ui = new Tray())
+                {
+                    try
+                    {
+                        Application.Run();
+                    }
+                    finally
+                    {
+                        ui.Shutdown();
+                    }
+                }
+            }
+            catch (Exception x)
+            {
+                Engine.Log(x.ToString());
+                // A failed autostart must not take focus from a game.
+            }
+        }
+    }
+}

@@ -1,0 +1,284 @@
+using System;
+using System.Linq;
+using System.IO;
+using System.Threading;
+
+class Test
+{
+    static void Check(bool ok, string reason)
+    {
+        if (!ok)
+            throw new Exception(reason);
+    }
+    static void CheckOptions(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var defaults = Preferences.Load(folder);
+        Check(defaults.Input == null && defaults.Output == "" && defaults.Folder == Engine.DefaultVideos, "defaults");
+        Check(defaults.ReplayMinutes == 5, "default duration");
+        var settings = Path.Combine(folder, "settings.xml");
+        File.WriteAllText(settings, "<Preferences><Microphone>true</Microphone></Preferences>");
+        var legacy = Preferences.Load(folder);
+        Check(legacy.ReplayMinutes == 5 && legacy.Microphone, "settings without a duration");
+        foreach (int invalid in new[] { -1, 0, 31, int.MaxValue })
+        {
+            legacy.ReplayMinutes = invalid;
+            Check(legacy.ReplayMinutes == 5, "invalid duration");
+        }
+        var p = defaults.Copy();
+        p.ScreenId = "monitor-b";
+        p.InputId = "input-2";
+        p.OutputId = "output-3";
+        p.DirectoryPath = Path.Combine(folder, "custom folder");
+        Preferences.VerifyFolder(p.Folder);
+        Check(p.Input == null, "selecting an input enabled capture");
+        p.Microphone = true;
+        p.Playback = false;
+        p.ReplayMinutes = 17;
+        p.Save(folder);
+        var read = Preferences.Load(folder);
+        Check(read.ReplayMinutes == 17, "persist duration");
+        Check(read.Input == p.InputId && read.Output == null && read.ScreenId == p.ScreenId && read.Folder == p.Folder,
+              "settings");
+        read.Microphone = false;
+        read.Playback = true;
+        read.DirectoryPath = "";
+        read.Save(folder);
+        var restored = Preferences.Load(folder);
+        Check(restored.Input == null && restored.Output == p.OutputId && restored.Folder == Engine.DefaultVideos,
+              "restore");
+        var a = new Display { Id = "monitor-a", Primary = true, Adapter = 0, Output = 1, Nvidia = true };
+        var b = new Display { Id = "monitor-b", Adapter = 1, Output = 0 };
+        var fast = new Display { Width = 2560, Height = 1440, Numerator = 144, Nvidia = true };
+        var slow = new Display { Width = 1920, Height = 1080, Numerator = 30, Nvidia = true };
+        var frac = new Display { Width = 1920, Height = 1080, Numerator = 60000, Denominator = 1001, Nvidia = true };
+        var large = new Display { Width = 5120, Height = 2880, Numerator = 120, Nvidia = true };
+        var wide = new Display { Width = 5120, Height = 1440, Numerator = 120, Nvidia = true };
+        var portrait = new Display { Width = 2160, Height = 3840, Numerator = 60, Nvidia = true };
+        Check(fast.VideoWidth == 2560 && fast.VideoHeight == 1440 && fast.Rate == "120" &&
+                  !fast.Filter.Contains("hwdownload"),
+              "native 1440p");
+        Check(slow.Fps == 30 && slow.Filter.Contains("framerate=30/1") && slow.VideoWidth == 1920, "30 Hz");
+        Check(frac.Rate == "60000/1001", "fractional refresh");
+        Check(fast.WithLimits(defaults).Rate == "60" && fast.WithLimits(legacy).Rate == "60" &&
+                  slow.WithLimits(defaults).Fps == 30 && frac.WithLimits(defaults).Rate == "60000/1001",
+              "default 60 cap");
+        Check(new Display { Numerator = 90 }.WithLimits(new Preferences { FrameRateLimit = 120 }).Fps == 90,
+              "native 90Hz");
+        Check(fast.WithLimits(new Preferences { FrameRateLimit = 60 }).Fps == 60, "manual 60 on 144 Hz");
+        Check(fast.WithLimits(new Preferences { FrameRateLimit = 120 }).Fps == 120, "manual 120 on 144 Hz");
+        Check(portrait.WithLimits(new Preferences { FrameRateLimit = 120 }).Fps == 60, "60 Hz ceiling");
+        Check(new Display { Numerator = 90 }.WithLimits(new Preferences()).Fps == 60, "automatic 90 Hz");
+        Check(new Display { Numerator = 120000, Denominator = 1001 }.Rate == "120000/1001", "119.88 Hz");
+        Check(large.VideoWidth == 3840 && large.VideoHeight == 2160 && large.Filter.Contains("scale_cuda"),
+              "5K downscale");
+        Check(wide.VideoWidth == 3840 && wide.VideoHeight == 1080, "ultrawide");
+        Check(portrait.VideoWidth == 2160 && portrait.VideoHeight == 3840, "portrait");
+        var limit = new Preferences { ResolutionLimit = 1080, FrameRateLimit = 30 };
+        fast.MonitorHandle = 42;
+        var low = fast.WithLimits(limit);
+        Check(low.VideoWidth == 1920 && low.VideoHeight == 1080 && low.Fps == 30 &&
+                  low.Filter.Contains("gfxcapture=hmonitor=42") && low.Filter.Contains("max_framerate=30"),
+              "manual limits");
+        var onlyFps = fast.WithLimits(new Preferences { FrameRateLimit = 24 });
+        Check(onlyFps.VideoWidth == 2560 && onlyFps.Rate == "24" && onlyFps.Filter.Contains("framerate=24"),
+              "fps only");
+        var noUpscale = slow.WithLimits(new Preferences { ResolutionLimit = 2160, FrameRateLimit = 50 });
+        Check(noUpscale.VideoWidth == 1920 && noUpscale.Fps == 30, "no upscaling");
+        var small = fast.WithLimits(new Preferences { ResolutionLimit = 720 });
+        Check(small.VideoWidth == 1280 && small.Rate == "60", "size only");
+        Check(fast.WithLimits(new Preferences()).VideoWidth == 2560, "automatic mode");
+        limit.Save(folder);
+        var limits = Preferences.Load(folder);
+        Check(limits.ResolutionLimit == 1080 && limits.FrameRateLimit == 30, "persist limits");
+        var screens = new[] { b, a };
+        Check(Display.Select(screens, "") == a && Display.Select(screens, p.ScreenId) == b, "screen selection");
+        Check(a.Filter.Contains("output_idx=1") && b.DeviceArgs.Contains("screen:1") && b.Filter.Contains("hwdownload"),
+              "DXGI routing");
+        bool missing = false;
+        try
+        {
+            Display.Select(new[] { a }, p.ScreenId);
+        }
+        catch
+        {
+            missing = true;
+        }
+        Check(missing, "missing screen fallback");
+        var mix = new Mix();
+        float[] stereo = new float[960];
+        for (int i = 0; i < 480; i++)
+        {
+            stereo[2 * i] = .125f;
+            stereo[2 * i + 1] = -.125f;
+        }
+        mix.Add(stereo, 480, 2, 48000, 0, false);
+        mix.Add(Enumerable.Repeat(.25f, 441).ToArray(), 441, 1, 44100, 0, true);
+        mix.Add(Enumerable.Repeat(2f, 160).ToArray(), 160, 1, 16000, 480, true);
+        using (var memory = new MemoryStream())
+        {
+            mix.Flush(memory, 1440);
+            var raw = memory.ToArray();
+            Check(raw.Length == 1440 * 8 && BitConverter.ToSingle(raw, 0) == .375f &&
+                      BitConverter.ToSingle(raw, 4) == .125f && BitConverter.ToSingle(raw, 479 * 8) == .375f &&
+                      BitConverter.ToSingle(raw, 480 * 8) == 1f && BitConverter.ToSingle(raw, 960 * 8) == 0f,
+                  "mix, resample, clamp and silence");
+        }
+        CheckAudioTimeline();
+        Console.WriteLine("Settings, routing and mixing passed");
+    }
+
+    static void CheckAudioTimeline()
+    {
+        // Ten minutes of silence with a short stereo signal straddling each
+        // one-second ring boundary. Check both sides and the silent chunk after it.
+        var mixer = new Mix();
+        var tone = new float[8] { .5f, -.5f, .25f, -.25f, .125f, -.125f, 2f, -2f };
+        using (var packet = new MemoryStream())
+        {
+            for (int second = 1; second <= 600; second++)
+            {
+                long boundary = second * (long)Mix.Rate;
+                mixer.Flush(Stream.Null, boundary - Mix.Chunk);
+                mixer.Add(tone, 4, 2, Mix.Rate, boundary - 2, false);
+                packet.SetLength(0);
+                mixer.Flush(packet, boundary + 2 * Mix.Chunk);
+                byte[] data = packet.GetBuffer();
+                int edge = Mix.Chunk * 8;
+                Check(packet.Length == 3 * edge && BitConverter.ToSingle(data, edge - 16) == .5f &&
+                          BitConverter.ToSingle(data, edge - 4) == -.25f &&
+                          BitConverter.ToSingle(data, edge) == .125f && BitConverter.ToSingle(data, edge + 12) == -1f &&
+                          BitConverter.ToSingle(data, 2 * edge + 12) == 0f && mixer.Cursor == boundary + Mix.Chunk * 2L,
+                      "audio timeline, silence and ring wrap");
+            }
+        }
+    }
+    static void CheckWindow(string folder)
+    {
+        string dir = Path.Combine(folder, "expiry-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        long free = 2048L * 1024 * 1024;
+        var w = new ReplayWindow(dir, 30, () => free);
+        Action<int> add = i =>
+        {
+            string name = "p" + i + ".ts";
+            byte[] packet = new byte[188];
+            Buffer.BlockCopy(BitConverter.GetBytes(i), 0, packet, 32, 4);
+            File.WriteAllBytes(Path.Combine(dir, name), packet);
+            w.Read(new StringReader(name + ",0.000000,2.000000\n"), delegate {});
+        };
+        for (int i = 1; i <= 931; ++i)
+            add(i);
+        Check(w.Count == 900 && w.Sequence == 931 && w.DiskBytes == 900 * 188 && Directory.GetFiles(dir).Length == 900,
+              "rolling files");
+        var parts = w.Acquire(1800);
+        for (int m = 30; m >= 1; m--)
+        {
+            w.Resize(m);
+            Check(w.Count * ReplayWindow.SegmentSeconds == m * 60, "minute increments");
+        }
+        add(932);
+        using (var copy = new MemoryStream())
+        {
+            var scratch = new byte[512];
+            foreach (var item in parts)
+                item.CopyTo(copy, scratch);
+            byte[] bytes = copy.ToArray();
+            for (int i = 0; i < 900; i++)
+                Check(BitConverter.ToInt32(bytes, i * 188 + 32) == i + 32, "snapshot order");
+        }
+        w.Release();
+        Check(Directory.GetFiles(dir).Length == 30, "clean expired files");
+        w.Resize(30);
+        Check(w.Count == 30, "do not resurrect expired parts");
+        bool rejected = false;
+        File.WriteAllBytes(Path.Combine(dir, "p933.ts"), new byte[188]);
+        try
+        {
+            w.Read(new StringReader("p933.ts,0.000000,0.670000\n"), delegate {});
+        }
+        catch (InvalidDataException)
+        {
+            rejected = true;
+        }
+        w.DiscardTail();
+        Check(rejected && w.Sequence == 932 && Directory.GetFiles(dir).Length == 30, "ignore partial tail");
+        add(933);
+        var pinned = w.Acquire(1800);
+        free = 500L * 1024 * 1024;
+        bool halted = false;
+        try
+        {
+            w.CheckSpace();
+        }
+        catch (IOException)
+        {
+            halted = true;
+        }
+        Check(halted && w.Short && pinned.All(p => File.Exists(p.PathName)), "low disk protects in-progress save");
+        w.Release();
+        free = 950L * 1024 * 1024;
+        w.CheckSpace();
+        Check(w.Short && w.Count == 1 && Directory.GetFiles(dir).Length == 1, "shorten on low disk");
+        free = 2048L * 1024 * 1024;
+        w.Resize(1);
+        for (int i = 934; i < 964; ++i)
+            add(i);
+        Check(!w.Short && w.Count == 30, "resume full window");
+        foreach (string f in Directory.GetFiles(dir, "p*.ts"))
+            File.Delete(f);
+        Directory.Delete(dir);
+        Console.WriteLine("All durations, pinned save, expiry, incomplete tail and low disk passed");
+    }
+    static void CheckRecovery(Engine e)
+    {
+        int previous = e.EncoderId;
+        long seq = e.Sequence;
+        using (var child = System.Diagnostics.Process.GetProcessById(previous))
+        {
+            Check(child.MainModule.FileName.Equals(Engine.FF, StringComparison.OrdinalIgnoreCase) &&
+                      previous == e.EncoderId,
+                  "only stop the test encoder");
+            child.Kill();
+        }
+        for (int i = 0; i < 150 && (e.EncoderId == previous || e.Sequence <= seq || e.Recovering); i++)
+            Thread.Sleep(100);
+        Check(e.EncoderId != previous && e.EncoderId != 0 && e.Sequence > seq && !e.Recovering && e.Count >= seq + 1,
+              "encoder restart and history retention");
+        Console.WriteLine("Encoder restarted with previous segments intact");
+    }
+    static int Main(string[] a)
+    {
+        string folder = Path.GetFullPath(a[0]);
+        CheckOptions(folder);
+        CheckWindow(folder);
+        var display =
+            a.Length > 1 && a[1] == "4k"   ? new Display { Width = 3840, Height = 2160, Numerator = 144, Nvidia = true }
+            : a.Length > 1 && a[1] == "30" ? new Display { Width = 1920, Height = 1080, Numerator = 30, Nvidia = true }
+            : a.Length > 1 && a[1] == "59"
+                ? new Display { Width = 1920, Height = 1080, Numerator = 60000, Denominator = 1001, Nvidia = true }
+                : null;
+        var e = new Engine(display, null, null, Preferences.DefaultMinutes, folder);
+        try
+        {
+            for (int i = 0; i < 140 && e.Count < 4 && !e.done; i++)
+                Thread.Sleep(100);
+            Console.WriteLine("Ready " + e.Count + " " + e.error);
+            if (e.Count < 4)
+                return 1;
+            CheckRecovery(e);
+            for (int n = 1; n <= 2; n++)
+            {
+                e.saving = 1;
+                Console.WriteLine(e.Save(Path.Combine(folder, "custom folder", "test" + n + ".mp4"), 6));
+                Check(e.SavedSeconds == 6, "saved duration for notification");
+                Console.WriteLine("Segments " + e.Count);
+            }
+        }
+        finally
+        {
+            e.Stop(true);
+        }
+        return Directory.Exists(e.dir) ? 2 : 0;
+    }
+}

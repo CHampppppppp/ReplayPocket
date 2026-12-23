@@ -1,0 +1,12 @@
+/bin/
+/dist/
+/test-output/
+*.exe
+*.log
+*.mp4
+*.ts
+*.zip
+*.whl
+*.pdb
+.vs/
+.vscode/

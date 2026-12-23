@@ -1,0 +1,18 @@
+ReplayPocket uses FFmpeg as a separate command-line program. FFmpeg is
+copyright (c) 2000-2026 the FFmpeg developers. The bundled Windows x64
+executable is the unmodified Gyan.dev essentials build of FFmpeg 9.0.2
+distributed with imageio-ffmpeg 0.8.2. It is licensed under GNU GPL v3.
+See COPYING.GPLv3 for the license and warranty terms.
+
+Source code for FFmpeg 9.0.2
+https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+https://github.com/FFmpeg/FFmpeg/tree/946fcce07b
+
+Build information and included libraries
+https://www.gyan.dev/ffmpeg/builds/
+https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
+https://pypi.org/project/imageio-ffmpeg/0.8.2/
+
+Run bin\ffmpeg.exe -buildconf to inspect the configuration used in this
+build. After exiting ReplayPocket you may replace bin\ffmpeg.exe with a
+compatible build. ReplayPocket's MIT license applies to its own code.
