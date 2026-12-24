@@ -4,7 +4,9 @@
 
 **简体中文** · [English](README.en.md)
 
-ReplayPocket 是 NVIDIA 即时回放（Instant Replay）的免费开源平替。
+ReplayPocket 是 NVIDIA 即时回放（Instant Replay）的平替。
+
+我们的宗旨是**轻量无感、开源免费、安全稳定**。
 
 打完一局，想存下精彩操作，才发现 N 卡即时回放又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近 5 分钟的回放。
 
