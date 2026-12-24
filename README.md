@@ -1,10 +1,14 @@
-# ReplayPocket
+![同一位玩家对 NVIDIA 即时回放生气地说 NO，对 ReplayPocket 笑着竖起大拇指说 YES](docs/banner.webp)
 
-Nvidia（N卡）即使回放的平替
+# ReplayPocket [![GitHub Releases 累计下载量](https://img.shields.io/github/downloads/CHampppppppp/ReplayPocket/total?label=downloads&color=009b80)](https://github.com/CHampppppppp/ReplayPocket/releases)
 
-如果你也为n卡屏幕录制经常自动退出而烦恼，担心录不到游戏的精彩回放，那试试ReplayPocket吧！
+NVIDIA（N 卡）即时回放的免费开源平替。
 
-ReplayPocket的宗旨是免费开源，易用好用，轻量无感，开销小，录制稳定。默认录制屏幕原生分辨率，最高 4K（3840 × 2160）。帧率默认取屏幕刷新率，最高 120 FPS。完美平替nvidia即时回放，让n卡录制**见鬼去吧**！
+打完一局，想存下精彩操作，才发现 N 卡录制又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近 5 分钟的回放，时长可调。
+
+ReplayPocket 默认按屏幕原生分辨率和刷新率录制，最高支持 4K（3840 × 2160）和 120 FPS。
+
+让 N 卡录制**见鬼去吧**！
 
 **[下载 Windows 安装程序](https://github.com/CHampppppppp/ReplayPocket/releases/latest/download/ReplayPocket-Setup.exe)** · [版本说明](https://github.com/CHampppppppp/ReplayPocket/releases/latest)
 
