@@ -139,7 +139,7 @@ partial class Tray : Form
                 }
                 catch (Exception x)
                 {
-                    Notify("操作未完成", x.Message, true);
+                    Notify(Ui.Text.OperationFailed, x.Message, true);
                 }
             };
         (parent == null ? menu.Items : parent.DropDownItems).Add(item);
@@ -208,48 +208,48 @@ partial class Tray : Form
         menu.ShowImageMargin = true;
         menu.ShowCheckMargin = false;
         status = Add("", symbol: Symbol.Status);
-        status.AccessibleName = "录制状态";
+        status.AccessibleName = Ui.Text.Status;
         status.Padding = new Padding(0, style.Px(1), 0, style.Px(1));
-        statusDetail = Add("正在准备", null, status, Symbol.Detail);
+        statusDetail = Add(Ui.Text.Preparing, null, status, Symbol.Detail);
         statusDetail.Enabled = false;
         notice = Add("", null, status, Symbol.Detail);
         notice.Enabled = false;
         notice.Visible = false;
         status.DropDownItems.Add(new ToolStripSeparator());
-        Add("重置录制", Reset, status).ToolTipText = "清空未保存的回放并重新录制";
-        Add("运行日志", () => Process.Start("notepad.exe", "\"" + Path.Combine(Engine.Root, "status.log") + "\""),
+        Add(Ui.Text.Reset, Reset, status).ToolTipText = Ui.Text.ResetTip;
+        Add(Ui.Text.Log, () => Process.Start("notepad.exe", "\"" + Path.Combine(Engine.Root, "status.log") + "\""),
             status);
 
         menu.Items.Add(new ToolStripSeparator());
-        save = Add("保存回放", Save, symbol: Symbol.Save);
-        editKey = Add("保存快捷键…", EditShortcut, status);
+        save = Add(Ui.Text.SaveReplay, Save, symbol: Symbol.Save);
+        editKey = Add(Ui.Text.EditShortcut, EditShortcut, status);
         KeyLabels();
-        Add("打开文件夹", OpenFolder, symbol: Symbol.Folder);
+        Add(Ui.Text.OpenFolder, OpenFolder, symbol: Symbol.Folder);
 
         menu.Items.Add(new ToolStripSeparator());
         AddOptions();
         menu.Items.Add(new ToolStripSeparator());
-        startup = Add("开机自启", () =>
+        startup = Add(Ui.Text.Startup, () =>
                                   {
                                       Auto = !Auto;
                                       startup.Checked = Auto;
                                   });
         startup.Symbol = Symbol.Startup;
         startup.Checked = Auto;
-        startup.ToolTipText = "登录 Windows 时自动启动";
-        Add("退出",
+        startup.ToolTipText = Ui.Text.StartupTip;
+        Add(Ui.Text.Exit,
             () =>
             {
                 if (busy)
                 {
-                    Notify("正在保存", "请在保存完成后退出");
+                    Notify(Ui.Text.Saving, Ui.Text.WaitForSave);
                     return;
                 }
                 Shutdown();
                 Application.ExitThread();
             },
             symbol: Symbol.Power)
-            .ToolTipText = "退出会清空尚未保存的回放";
+            .ToolTipText = Ui.Text.ExitTip;
     }
 
     // The recording and global hotkey work without constructing any settings controls.
@@ -292,10 +292,10 @@ partial class Tray : Form
         menu.Opening += OpenMenu;
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += (s, e) => Save();
-        State("正在启动", Indicator.Waiting);
+        State(Ui.Text.Starting, Indicator.Waiting);
         tray.Visible = true;
         if (!hot)
-            Notify(FormatKeys(SaveKeys) + " 被占用", "双击托盘图标也可保存回放", true);
+            Notify(Ui.Text.ShortcutStatus(FormatKeys(SaveKeys), false), Ui.Text.DoubleClick, true);
         Engine.Log("tray started, " + FormatKeys(SaveKeys) + "=" + hot + " audio=" + options.Playback +
                    " auto=" + Auto);
         timer.Interval = 1500;
@@ -324,33 +324,33 @@ partial class Tray : Form
         }
         if (!failed)
         {
-            Notify("录制中断，稍后重试", error, true);
+            Notify(Ui.Text.Interrupted, error, true);
             Engine.Log(error);
         }
         failed = true;
         videoFormat = "";
         retry = DateTime.UtcNow.AddSeconds(12);
-        State("未录制 · 等待重试", Indicator.Error);
+        State(Ui.Text.Waiting, Indicator.Error);
     }
     int lastCount = -1;
     void UpdateCaptureStatus()
     {
         int count = engine.Count;
         bool lowSpace = engine.Short;
-        string warning = lowSpace ? "录制空间不足" : engine.audioWarning;
+        string warning = lowSpace ? Ui.Text.LowSpace : engine.audioWarning;
         Indicator current = warning == null ? Indicator.Active : Indicator.Waiting;
         // Once the window is full, rotating files rarely changes anything visible.
         if (count == lastCount && warning == lastWarning && style.State == current)
             return;
         if (warning != null && warning != lastWarning)
-            Notify(warning, lowSpace ? "空间不足，暂时缩短回放" : "其他可用来源继续录制，正在重试", true);
+            Notify(warning, lowSpace ? Ui.Text.ShorterReplay : Ui.Text.RetryAudio, true);
         lastCount = count;
         lastWarning = warning;
-        string detail = warning ?? (options.Microphone ? "麦克风开" : "麦克风关");
+        string detail = warning ?? (options.Microphone ? Ui.Text.MicOn : Ui.Text.MicOff);
         int seconds = count * ReplayWindow.SegmentSeconds;
         string duration = seconds / 60 + ":" + (seconds % 60).ToString("00");
-        State(warning ?? "回放中", current,
-              width + "×" + height + " · " + selectedScreen.FpsText + " FPS · " + detail + " · 已录制 " + duration);
+        State(warning ?? Ui.Text.Buffering, current,
+              width + "×" + height + " · " + selectedScreen.FpsText + " FPS · " + detail + " · " + Ui.Text.Recorded(duration));
     }
     void Tick()
     {
@@ -360,11 +360,11 @@ partial class Tray : Form
         {
             hot = true;
             KeyLabels();
-            Notify(FormatKeys(SaveKeys) + " 已可用", "按下即可保存回放");
+            Notify(Ui.Text.ShortcutStatus(FormatKeys(SaveKeys), true), Ui.Text.SaveTip);
         }
         if (locked)
         {
-            State("已锁屏", Indicator.Locked);
+            State(Ui.Text.Locked, Indicator.Locked);
             return;
         }
         var now = DateTime.UtcNow;
@@ -382,12 +382,12 @@ partial class Tray : Form
                 lastCount = -1;
                 engine = new Engine(selectedScreen, options.Output, options.Input, options.ReplayMinutes);
                 last = 0;
-                State("正在录制", Indicator.Waiting);
+                State(Ui.Text.Recording, Indicator.Waiting);
                 return;
             }
             if (engine.done)
             {
-                Fail(engine.error ?? "录制进程已停止");
+                Fail(engine.error ?? Ui.Text.Stopped);
                 return;
             }
             long seq = engine.Sequence;
@@ -403,7 +403,7 @@ partial class Tray : Form
             engine.CheckProgress();
             if (engine.Recovering)
             {
-                State(engine.Count > 0 ? "恢复中 · 可保存" : "正在重试", Indicator.Error);
+                State(engine.Count > 0 ? Ui.Text.Recovering : Ui.Text.Retrying, Indicator.Error);
             }
         }
         catch (Exception x)
@@ -417,7 +417,7 @@ partial class Tray : Form
         if (save == null)
             return;
         save.Enabled = !saving;
-        save.Text = saving ? "正在保存…" : "保存回放";
+        save.Text = saving ? Ui.Text.SavingMenu : Ui.Text.SaveReplay;
     }
     void Save()
     {
@@ -427,7 +427,7 @@ partial class Tray : Form
         if (engine == null || engine.done)
         {
             savedToast.Show(deviceName, SavedToast.State.Empty);
-            Notify("尚未录制", "请确认托盘图标为绿色", true);
+            Notify(Ui.Text.NotReady, Ui.Text.CheckIcon, true);
             return;
         }
         var current = engine;
@@ -466,13 +466,13 @@ partial class Tray : Form
                                             current.SavedSeconds);
                         if (error == null)
                         {
-                            Notify("回放已保存", name);
+                            Notify(Ui.Text.Saved, name);
                             flash.Stop();
                             flash.Start();
                             UpdateIcon();
                         }
                         else
-                            Notify("无法保存", error, true);
+                            Notify(Ui.Text.CannotSave, error, true);
                     });
                 }
                 catch
@@ -558,7 +558,7 @@ partial class Tray : Form
             try
             {
                 if (!File.Exists(Engine.FF))
-                    throw new Exception("缺少 bin\\ffmpeg.exe，请保留完整目录");
+                    throw new Exception(Ui.Text.MissingEncoder);
                 Directory.CreateDirectory(Engine.Root);
                 foreach (string d in Directory.GetDirectories(Engine.Root, "ring-*"))
                     Engine.Clean(d);

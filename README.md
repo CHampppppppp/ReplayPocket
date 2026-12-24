@@ -2,21 +2,27 @@
 
 # ReplayPocket [![GitHub Releases 累计下载量](https://img.shields.io/github/downloads/CHampppppppp/ReplayPocket/total?label=downloads&color=009b80)](https://github.com/CHampppppppp/ReplayPocket/releases)
 
-NVIDIA（N 卡）即时回放的免费开源平替。
+**简体中文** · [English](README.en.md)
 
-打完一局，想存下精彩操作，才发现 N 卡录制又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近 5 分钟的回放，时长可调。
+ReplayPocket 是 NVIDIA 即时回放（Instant Replay）的免费开源平替。
 
-ReplayPocket 默认按屏幕原生分辨率和刷新率录制，最高支持 4K（3840 × 2160）和 120 FPS。
+打完一局，想存下精彩操作，才发现 N 卡即时回放又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近 5 分钟的回放。
 
-让 N 卡录制**见鬼去吧**！
+让 N 卡即时回放**见鬼去吧**！
 
 **[下载 Windows 安装程序](https://github.com/CHampppppppp/ReplayPocket/releases/latest/download/ReplayPocket-Setup.exe)** · [版本说明](https://github.com/CHampppppppp/ReplayPocket/releases/latest)
 
 
 ## 开始使用
 
-1. 双击 `ReplayPocket-Setup.exe`，选择是否开机自启，点 **安装并启动**。
+需要 Windows 10 或更高版本（x64）。安装程序、应用和卸载程序会跟随 Windows 显示语言。选择「中文（简体，中国）」时显示简体中文，其他语言均显示英文。
+
+1. 双击 `ReplayPocket-Setup.exe`，选择是否开机自启，点 **安装并启动**。升级前请先保存需要的回放，再从托盘退出旧版。
 2. 托盘图标变绿后，按 **Alt + F10** 保存回放。视频默认在 **视频 → ReplayPocket** 文件夹中。
+
+右键托盘图标，在 **视频设置** 中可将回放时长调为 1 到 30 分钟。默认使用屏幕原生分辨率，最高 4K（3840 × 2160）。默认帧率跟随屏幕刷新率，最高 60 FPS。高刷新率屏幕可在 **帧率** 中选择更高的帧率，最高 120 FPS。
+
+ReplayPocket 在后台持续录制屏幕和系统声音。麦克风默认关闭，可在 **音频设置** 中开启。
 
 后续可通过 Windows **设置 → 应用** 卸载，已保存的视频和个人设置会保留。
 
@@ -30,7 +36,7 @@ get-ffmpeg.cmd
 build.cmd
 ```
 
-`build.cmd test` 会检查设置、屏幕选择、音频时钟漂移、混音、写入阻塞、录制片段轮换和低磁盘空间处理，再用 1440p60 合成画面验证编码器中断恢复、保存与解码。
+`build.cmd test` 会检查语言选择、设置、屏幕选择、音频时钟漂移、混音、写入阻塞、录制片段轮换和低磁盘空间处理，再用 1440p60 合成画面验证编码器中断恢复、保存与解码。
 
 生成安装包需要 [NSIS 3](https://nsis.sourceforge.io/)（已用 3.13 验证）。将 `makensis.exe` 加入 PATH 或将环境变量 `MAKENSIS` 指向该文件。在构建完成后运行 `package.cmd`，输出为 `dist\ReplayPocket-Setup.exe`。安装器源码位于 [setup](setup)。
 

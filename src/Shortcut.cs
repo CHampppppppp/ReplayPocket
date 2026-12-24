@@ -49,21 +49,21 @@ partial class Tray
         if (save == null)
             return;
         string key = FormatKeys(SaveKeys);
-        save.ShortcutKeyDisplayString = hot ? key : "快捷键被占用";
+        save.ShortcutKeyDisplayString = hot ? key : Ui.Text.ShortcutBusy;
         editKey.Hint = key;
-        editKey.AccessibleName = "保存快捷键 " + key;
+        editKey.AccessibleName = Ui.Text.Shortcut + " " + key;
     }
     string Bind(Keys keys)
     {
         if (!ValidKey(keys))
-            return "请使用组合键或 F1 至 F11";
+            return Ui.Text.InvalidShortcut;
         if (hot && keys == SaveKeys)
             return null;
         // Register the replacement first. Neither a conflict nor a failed settings write
         // should leave the current recording without its original shortcut.
         int next = saveKeyId == 90 ? 91 : 90;
         if (!RegisterSaveKey(next, keys))
-            return "已被占用，请换一个组合键";
+            return Ui.Text.Conflict;
         try
         {
             Change(p => p.Shortcut = (int)keys, false);
@@ -72,7 +72,7 @@ partial class Tray
         {
             UnregisterHotKey(Handle, next);
             Engine.Log(ex.Message);
-            return "保存失败，已保留原快捷键";
+            return Ui.Text.ShortcutFailed;
         }
         if (hot)
             UnregisterHotKey(Handle, saveKeyId);
@@ -100,12 +100,12 @@ partial class Tray
         readonly Label preview, help;
         readonly Func<Keys, string> bind;
         readonly Button confirm;
-        const string hint = "按下新组合键，回车保存";
+        readonly string hint = Ui.Text.ShortcutHelp;
         public ShortcutForm(Keys initial, Func<Keys, string> apply, MenuStyle style)
         {
             candidate = initial;
             bind = apply;
-            Text = "保存快捷键";
+            Text = Ui.Text.Shortcut;
             HandleCreated += (s, e) => style.WindowChrome(this);
             ShowInTaskbar = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -131,9 +131,9 @@ partial class Tray
             grid.SetColumnSpan(preview, 3);
             grid.Controls.Add(help, 0, 1);
             grid.SetColumnSpan(help, 3);
-            var restore = ActionButton("恢复默认", dark);
-            var cancel = ActionButton("取消", dark);
-            confirm = ActionButton("保存", dark);
+            var restore = ActionButton(Ui.Text.Restore, dark);
+            var cancel = ActionButton(Ui.Text.Cancel, dark);
+            confirm = ActionButton(Ui.Text.Save, dark);
             restore.Click += (s, e) => SetKeys((Keys)Preferences.DefaultShortcut);
             cancel.Click += (s, e) => Close();
             confirm.Click += (s, e) =>
@@ -184,7 +184,7 @@ partial class Tray
                 SetKeys(key);
             else
             {
-                help.Text = "请使用组合键或 F1 至 F11";
+                help.Text = Ui.Text.InvalidShortcut;
                 confirm.Enabled = false;
             }
             return true;

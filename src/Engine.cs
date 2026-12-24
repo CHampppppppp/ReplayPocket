@@ -157,7 +157,7 @@ sealed class Engine
                     Capture(screen, playback, microphone, test);
                     if (stopped)
                         break;
-                    error = "录制进程已停止";
+                    error = Ui.Text.Stopped;
                 }
                 catch (Exception ex)
                 {
@@ -303,7 +303,7 @@ sealed class Engine
                         sound.Join(1500);
                 }
                 if (audioError != null && !stopped)
-                    throw new IOException("音频管道中断，" + audioError.Message, audioError);
+                    throw new IOException(Ui.Text.PipeError + audioError.Message, audioError);
             }
             finally
             {
@@ -347,7 +347,7 @@ sealed class Engine
                 Thread.Sleep(200);
             var list = window.Acquire(seconds);
             if (list.Length == 0)
-                throw new Exception("尚未生成可保存片段");
+                throw new Exception(Ui.Text.NoSegments);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             using (
                 var p = Proc(
@@ -373,7 +373,7 @@ sealed class Engine
                             item.CopyTo(output, buffer);
                     }
                     if (!p.WaitForExit(60000) || p.ExitCode != 0 || new FileInfo(tmp).Length < 1024)
-                        throw new Exception("封装 MP4 失败，请检查磁盘空间");
+                        throw new Exception(Ui.Text.MuxError);
                 }
                 finally
                 {

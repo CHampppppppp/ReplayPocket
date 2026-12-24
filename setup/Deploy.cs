@@ -9,8 +9,8 @@ static class Deploy
 {
     const string App = "ReplayPocket.exe";
     const string Encoder = @"bin\ffmpeg.exe";
-    static readonly string[] Files = { @"bin\COPYING.GPLv3", @"bin\FFmpeg.txt", "LICENSE", "使用说明.md",
-                                       "Uninstall.exe",      Encoder,           App };
+    static readonly string[] Files = { @"bin\COPYING.GPLv3", @"bin\FFmpeg.txt", "LICENSE", "README.md",
+                                       "README.en.md", @"docs\banner.webp", "Uninstall.exe", Encoder, App };
 
     static byte[] Digest(string file)
     {
@@ -69,8 +69,10 @@ static class Deploy
             return 2;
 
         Directory.CreateDirectory(Path.Combine(target, "bin"));
+        Directory.CreateDirectory(Path.Combine(target, "docs"));
         string stage = Path.Combine(target, ".setup-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(stage, "bin"));
+        Directory.CreateDirectory(Path.Combine(stage, "docs"));
         var installed = new Stack<string>();
         bool keep = false;
         try

@@ -69,7 +69,8 @@ sealed class SavedToast : NativeWindow, IDisposable
             using (var edge = new Pen(Color.FromArgb(65, 215, 229, 240), 1))
             using (var badge = new SolidBrush(accent))
             using (var mark = new Pen(Color.FromArgb(20, 37, 45), 2.2f))
-            using (var label = new Font("Microsoft YaHei UI", 15, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var label = new Font(Ui.Text.Chinese ? "Microsoft YaHei UI" : "Segoe UI",
+                                        Ui.Text.Chinese ? 15 : 13, FontStyle.Bold, GraphicsUnit.Pixel))
             using (var center = new StringFormat {
                 Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center
             })
@@ -85,7 +86,7 @@ sealed class SavedToast : NativeWindow, IDisposable
                 if (state == State.Saved)
                 {
                     g.DrawLines(mark, new[] { new PointF(23.8f, 29), new PointF(27.4f, 32.6f), new PointF(34.4f, 25.6f) });
-                    g.DrawString("回放已保存", label, Brushes.White, new RectangleF(46, 0, 91, 57), center);
+                    g.DrawString(Ui.Text.Saved, label, Brushes.White, new RectangleF(46, 0, 91, 57), center);
                     g.DrawLine(edge, 146, 20, 146, 38);
                     string duration = (seconds / 60) + ":" + (seconds % 60).ToString("00");
                     using (var time = new Font("Segoe UI", 16, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -97,14 +98,14 @@ sealed class SavedToast : NativeWindow, IDisposable
                     string text;
                     if (state == State.Saving)
                     {
-                        text = "正在保存回放…";
+                        text = Ui.Text.SavingToast;
                         g.DrawLine(mark, 29, 23, 29, 31);
                         g.DrawLines(mark, new[] { new PointF(25, 28), new PointF(29, 32), new PointF(33, 28) });
                         g.DrawLine(mark, 24, 35, 34, 35);
                     }
                     else
                     {
-                        text = state == State.Empty ? "尚未录制回放" : "回放保存失败";
+                        text = state == State.Empty ? Ui.Text.EmptyToast : Ui.Text.FailedToast;
                         g.DrawLine(mark, 29, 23, 29, 30);
                         g.DrawLine(mark, 29, 34, 29, 34.4f);
                     }
@@ -257,7 +258,7 @@ sealed class SavedToast : NativeWindow, IDisposable
 
     void Failed(Exception ex)
     {
-        Engine.Log("保存提示未显示 " + ex.Message);
+        Engine.Log(Ui.Text.ToastError + ex.Message);
         Dismiss();
     }
     public void Dismiss()

@@ -16,11 +16,11 @@ static class Job
         byte[] info = new byte[144];
         info[17] = 0x20;
         if (!SetInformationJobObject(handle, 9, info, info.Length))
-            throw new Exception("无法初始化进程保护");
+            throw new Exception(Ui.Text.JobError);
     }
     public static void Attach(Process p)
     {
         if (!AssignProcessToJobObject(handle, p.Handle))
-            throw new Exception("无法绑定子进程");
+            throw new Exception(Ui.Text.ChildError);
     }
 }

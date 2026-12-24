@@ -10,6 +10,26 @@ class Test
         if (!ok)
             throw new Exception(reason);
     }
+    static void CheckLanguages()
+    {
+        var zh = new Ui(0x0804);
+        Check(zh.Chinese && zh.SaveReplay == "保存回放" && zh.Minutes(5) == "5 分钟", "zh-CN");
+        // English, German, Japanese, Traditional Chinese, Chinese (Singapore), and unknown.
+        foreach (int id in new[] { 0x0409, 0x0407, 0x0411, 0x0404, 0x0c04, 0x1004, 0 })
+        {
+            var en = new Ui(id);
+            Check(!en.Chinese && en.SaveReplay == "Save replay" && en.Minutes(1) == "1 min", "English fallback");
+            Check(en.WithValue(en.Default, "60 FPS") == "Default (60 FPS)", "English video label");
+        }
+        var english = new Ui(0x0409);
+        foreach (var property in typeof(Ui).GetProperties())
+        {
+            string cn = (string)property.GetValue(zh, null);
+            string en = (string)property.GetValue(english, null);
+            Check(!string.IsNullOrWhiteSpace(cn) && !string.IsNullOrWhiteSpace(en) &&
+                  !en.Any(c => c >= 0x4e00 && c <= 0x9fff), "translation: " + property.Name);
+        }
+    }
     static void CheckOptions(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -350,6 +370,7 @@ class Test
     static int Main(string[] a)
     {
         string folder = Path.GetFullPath(a[0]);
+        CheckLanguages();
         CheckOptions(folder);
         CheckWindow(folder);
         var display =

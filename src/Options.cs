@@ -28,14 +28,14 @@ partial class Tray
     {
         using (var dialog = new FolderBrowserDialog())
         {
-            dialog.Description = "选择保存位置（仅限新回放）";
+            dialog.Description = Ui.Text.FolderPrompt;
             dialog.ShowNewFolderButton = true;
             dialog.SelectedPath = options.Folder;
             if (dialog.ShowDialog() != DialogResult.OK)
                 return;
             Preferences.VerifyFolder(dialog.SelectedPath);
             Change(p => p.DirectoryPath = dialog.SelectedPath, false);
-            Notify("保存位置已更新", options.Folder);
+            Notify(Ui.Text.LocationChanged, options.Folder);
         }
     }
 
@@ -64,7 +64,7 @@ partial class Tray
                 }
                 catch (Exception ex)
                 {
-                    Notify("设置未更改", ex.Message, true);
+                    Notify(Ui.Text.Unchanged, ex.Message, true);
                 }
             };
         parent.DropDownItems.Add(item);
@@ -87,20 +87,20 @@ partial class Tray
                     },
                     input ? options.Microphone : options.Playback);
         };
-        Option(parent, "系统默认", string.IsNullOrEmpty(key), () => select(""));
+        Option(parent, Ui.Text.SystemDefault, string.IsNullOrEmpty(key), () => select(""));
         try
         {
             var devices = Endpoint.All(input);
             foreach (var d in devices)
                 Option(parent, d.Name, d.Id == key, () => select(d.Id));
             if (!string.IsNullOrEmpty(key) && !devices.Any(d => d.Id == key))
-                Option(parent, "设备已断开", true, null);
+                Option(parent, Ui.Text.DeviceDisconnected, true, null);
             if (devices.Count == 0)
-                Option(parent, "无可用设备", false, null);
+                Option(parent, Ui.Text.NoDevices, false, null);
         }
         catch (Exception)
         {
-            Option(parent, "无法读取设备", false, null);
+            Option(parent, Ui.Text.DeviceError, false, null);
         }
     }
 
@@ -127,11 +127,11 @@ partial class Tray
     {
         ClearItems(resolutions);
         ClearItems(frameRates);
-        string sizeTitle = "跟随屏幕", rateTitle = "默认";
+        string sizeTitle = Ui.Text.Native, rateTitle = Ui.Text.Default;
         if (active != null)
         {
-            sizeTitle += "（" + active.VideoWidth + " × " + active.VideoHeight + "）";
-            rateTitle += "（" + active.WithLimits(new Preferences()).FpsText + " FPS）";
+            sizeTitle = Ui.Text.WithValue(sizeTitle, active.VideoWidth + " × " + active.VideoHeight);
+            rateTitle = Ui.Text.WithValue(rateTitle, active.WithLimits(new Preferences()).FpsText + " FPS");
         }
         var sizes = new[] { 2160, 1440, 1080, 720 }
                         .Where(v => active != null && Math.Min(active.Width, active.Height) >= v)
@@ -157,7 +157,7 @@ partial class Tray
     {
         Display active = null;
         ClearItems(screens);
-        Option(screens, "跟随主屏", string.IsNullOrEmpty(options.ScreenId),
+        Option(screens, Ui.Text.FollowPrimary, string.IsNullOrEmpty(options.ScreenId),
                () =>
                {
                    if (options.ScreenId != "")
@@ -176,25 +176,25 @@ partial class Tray
                                Change(p => p.ScreenId = d.Id, true);
                        });
             if (!string.IsNullOrEmpty(options.ScreenId) && !displays.Any(d => d.Id == options.ScreenId))
-                Option(screens, "屏幕已断开", true, null);
+                Option(screens, Ui.Text.ScreenDisconnected, true, null);
         }
         catch (Exception)
         {
-            Option(screens, "无法读取屏幕", false, null);
+            Option(screens, Ui.Text.ScreenError, false, null);
         }
-        screens.Hint = string.IsNullOrEmpty(options.ScreenId) ? "主屏" : active == null ? "已断开" : "已指定";
+        screens.Hint = string.IsNullOrEmpty(options.ScreenId) ? Ui.Text.Primary : active == null ? Ui.Text.Disconnected : Ui.Text.Selected;
         resolutions.Hint = active == null || options.ResolutionLimit == 0 ||
                                    Math.Min(active.Width, active.Height) < options.ResolutionLimit
-                               ? "跟随屏幕"
+                               ? Ui.Text.Native
                                : options.ResolutionLimit + "p";
-        frameRates.Hint = active == null ? "默认" : active.WithLimits(options).FpsText + " FPS";
+        frameRates.Hint = active == null ? Ui.Text.Default : active.WithLimits(options).FpsText + " FPS";
         FillLimits(active);
     }
 
     void RefreshAudio()
     {
-        outputDevices.Hint = string.IsNullOrEmpty(options.OutputId) ? "系统默认" : "已指定";
-        inputDevices.Hint = string.IsNullOrEmpty(options.InputId) ? "系统默认" : "已指定";
+        outputDevices.Hint = string.IsNullOrEmpty(options.OutputId) ? Ui.Text.SystemDefault : Ui.Text.Selected;
+        inputDevices.Hint = string.IsNullOrEmpty(options.InputId) ? Ui.Text.SystemDefault : Ui.Text.Selected;
         FillAudio(outputDevices, false);
         FillAudio(inputDevices, true);
     }
@@ -207,8 +207,8 @@ partial class Tray
             folder.Length > 42 ? folder.Substring(0, 12) + "…" + folder.Substring(folder.Length - 28) : folder;
         Option(location, label, false, null);
         location.DropDownItems[0].ToolTipText = folder;
-        Option(location, "更改位置…", false, PickFolder);
-        Option(location, "恢复默认", false,
+        Option(location, Ui.Text.ChangeLocation, false, PickFolder);
+        Option(location, Ui.Text.Restore, false,
                () =>
                {
                    Preferences.VerifyFolder(Engine.DefaultVideos);
@@ -218,9 +218,9 @@ partial class Tray
     }
     void RefreshLength()
     {
-        replayLength.Hint = options.ReplayMinutes + " 分钟";
+        replayLength.Hint = Ui.Text.Minutes(options.ReplayMinutes);
         replayLength.AccessibleName = replayLength.Text + " " + replayLength.Hint;
-        save.ToolTipText = "保存最近 " + replayLength.Hint + "，也可双击托盘图标";
+        save.ToolTipText = Ui.Text.SaveHint(options.ReplayMinutes);
         durationSlider.Minutes = options.ReplayMinutes;
     }
 
@@ -236,11 +236,11 @@ partial class Tray
 
     void AddOptions()
     {
-        videoMenu = Add("视频设置", symbol: Symbol.Screen);
-        screens = Add("屏幕", null, videoMenu);
-        resolutions = Add("分辨率", null, videoMenu);
-        frameRates = Add("帧率", null, videoMenu);
-        replayLength = Add("回放时长", null, videoMenu, Symbol.Duration);
+        videoMenu = Add(Ui.Text.Video, symbol: Symbol.Screen);
+        screens = Add(Ui.Text.Screen, null, videoMenu);
+        resolutions = Add(Ui.Text.Resolution, null, videoMenu);
+        frameRates = Add(Ui.Text.FrameRate, null, videoMenu);
+        replayLength = Add(Ui.Text.Length, null, videoMenu, Symbol.Duration);
         durationSlider = new DurationSlider(style);
         durationSlider.Click += (s, e) =>
         {
@@ -250,28 +250,28 @@ partial class Tray
             }
             catch (Exception ex)
             {
-                Notify("设置未更改", ex.Message, true);
+                Notify(Ui.Text.Unchanged, ex.Message, true);
             }
         };
         replayLength.DropDownItems.Add(durationSlider);
         replayLength.DropDown.MinimumSize = new System.Drawing.Size(style.Px(280), 0);
-        Add("恢复默认", () => SetLength(Preferences.DefaultMinutes), replayLength);
+        Add(Ui.Text.Restore, () => SetLength(Preferences.DefaultMinutes), replayLength);
         replayLength.DropDownOpening += (s, e) => RefreshLength();
         RefreshLength();
         videoMenu.DropDownOpening += (s, e) => RefreshVideo();
 
-        audioMenu = Add("音频设置", symbol: Symbol.Audio);
-        sound = Add("系统声音", () => Change(p => p.Playback = !p.Playback, true), audioMenu, Symbol.Toggle);
+        audioMenu = Add(Ui.Text.Audio, symbol: Symbol.Audio);
+        sound = Add(Ui.Text.Sound, () => Change(p => p.Playback = !p.Playback, true), audioMenu, Symbol.Toggle);
         sound.Checked = options.Playback;
-        outputDevices = Add("播放设备", null, audioMenu);
+        outputDevices = Add(Ui.Text.Output, null, audioMenu);
         audioMenu.DropDownItems.Add(new ToolStripSeparator());
-        mic = Add("麦克风输入", () => Change(p => p.Microphone = !p.Microphone, true), audioMenu, Symbol.Toggle);
-        mic.ToolTipText = "录制麦克风或其他输入设备的声音";
+        mic = Add(Ui.Text.Mic, () => Change(p => p.Microphone = !p.Microphone, true), audioMenu, Symbol.Toggle);
+        mic.ToolTipText = Ui.Text.MicTip;
         mic.Checked = options.Microphone;
-        inputDevices = Add("输入设备", null, audioMenu);
+        inputDevices = Add(Ui.Text.Input, null, audioMenu);
         audioMenu.DropDownOpening += (s, e) => RefreshAudio();
 
-        location = Add("保存位置", symbol: Symbol.Drive);
+        location = Add(Ui.Text.Location, symbol: Symbol.Drive);
         RefreshLocation();
         location.DropDownOpening += (s, e) => RefreshLocation();
     }

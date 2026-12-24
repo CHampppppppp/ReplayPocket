@@ -78,12 +78,12 @@ sealed class DurationSlider : MenuRow
     int minutes;
     bool dragging;
 
-    public DurationSlider(MenuStyle style) : base(style, "回放时长", Symbol.Duration)
+    public DurationSlider(MenuStyle style) : base(style, Ui.Text.Length, Symbol.Duration)
     {
         this.style = style;
         Padding = new Padding(0, style.Px(23), 0, style.Px(23));
         AccessibleRole = AccessibleRole.Slider;
-        AccessibleDescription = "左右方向键调整，回车确认";
+        AccessibleDescription = Ui.Text.SliderHelp;
     }
 
     public int Minutes
@@ -93,7 +93,7 @@ sealed class DurationSlider : MenuRow
         }
         set {
             minutes = Math.Max(Preferences.MinMinutes, Math.Min(Preferences.MaxMinutes, value));
-            AccessibleName = "回放时长 " + minutes + " 分钟";
+            AccessibleName = Ui.Text.Length + " " + Ui.Text.Minutes(minutes);
             Invalidate();
         }
     }
@@ -252,7 +252,9 @@ sealed class MenuStyle : ToolStripRenderer, IDisposable
             }
         }
         popup.Font = body;
-        popup.MinimumSize = new Size(Px(popup is ContextMenuStrip ? 268 : 222), 0);
+        bool root = popup is ContextMenuStrip;
+        int minimum = Ui.Text.Chinese ? (root ? 268 : 222) : (root ? 310 : 300);
+        popup.MinimumSize = new Size(Px(minimum), 0);
         popup.MaximumSize = new Size(Px(440), 0);
         popup.Renderer = this;
         popup.ItemAdded += (s, e) =>
@@ -389,7 +391,7 @@ sealed class MenuStyle : ToolStripRenderer, IDisposable
         int steps = Preferences.MaxMinutes - Preferences.MinMinutes;
         float spacing = (width - 2 * pad) / (float)steps;
         float x = pad + (slider.Minutes - Preferences.MinMinutes) * spacing;
-        string caption = slider.Minutes + " 分钟";
+        string caption = Ui.Text.Minutes(slider.Minutes);
         using (var brush = new SolidBrush(text)) using (var format = StringFormat.GenericTypographic)
         {
             format.Alignment = format.LineAlignment = StringAlignment.Center;

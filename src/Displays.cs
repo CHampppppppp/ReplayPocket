@@ -251,8 +251,8 @@ sealed class Display
                                                        Id = string.IsNullOrEmpty(m.Path) ? d.Name : m.Path };
                             screen.MonitorHandle = d.Monitor.ToInt64();
                             screen.SetRefresh(d.Name, rates);
-                            screen.Label = d.Name.Replace(@"\\.\DISPLAY", "显示器 ") + " · " + screen.Width + "×" +
-                                           screen.Height + (screen.Primary ? "（主屏）" : "");
+                            screen.Label = d.Name.Replace(@"\\.\DISPLAY", Ui.Text.DisplayPrefix) + " · " + screen.Width + "×" +
+                                           screen.Height + (screen.Primary ? Ui.Text.PrimarySuffix : "");
                             result.Add(screen);
                         }
                         finally
@@ -277,7 +277,7 @@ sealed class Display
     {
         var screen = screens.FirstOrDefault(d => string.IsNullOrEmpty(id) ? d.Primary : d.Id == id);
         if (screen == null)
-            throw new Exception("所选屏幕已断开，请连接或重新选择录制屏幕");
+            throw new Exception(Ui.Text.Reconnect);
         return screen;
     }
 }

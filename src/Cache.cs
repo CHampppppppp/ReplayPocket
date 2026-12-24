@@ -70,7 +70,7 @@ sealed class ReplayWindow
                                               FileOptions.SequentialScan))
             {
                 if (input.Length != Length)
-                    throw new IOException("录制片段不完整");
+                    throw new IOException(Ui.Text.Incomplete);
                 int n;
                 while ((n = input.Read(scratch, 0, scratch.Length)) != 0)
                     output.Write(scratch, 0, n);
@@ -120,7 +120,7 @@ sealed class ReplayWindow
         lock (gate)
         {
             if (exporting != null)
-                throw new InvalidOperationException("正在保存");
+                throw new InvalidOperationException(Ui.Text.Saving);
             var parts = history.ToArray();
             int take = Math.Min(parts.Length, Math.Max(1, seconds / SegmentSeconds));
             exporting = new Part[take];
@@ -162,7 +162,7 @@ sealed class ReplayWindow
             }
         }
         if (free < 768 * MiB)
-            throw new IOException("录制临时目录所在磁盘空间不足，等待重试");
+            throw new IOException(Ui.Text.DiskFull);
     }
 
     public string SegmentArgs
@@ -187,14 +187,14 @@ sealed class ReplayWindow
             if (fields.Length != 3 || fields[0] != name ||
                 !double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out start) ||
                 !double.TryParse(fields[2], NumberStyles.Float, CultureInfo.InvariantCulture, out end))
-                throw new InvalidDataException("录制片段索引无效");
+                throw new InvalidDataException(Ui.Text.BadIndex);
             // An interrupted encoder can announce an incomplete final GOP.
             if (!(end - start >= SegmentSeconds - 0.1 && end - start <= SegmentSeconds + 0.1))
-                throw new InvalidDataException("录制片段时长异常");
+                throw new InvalidDataException(Ui.Text.BadDuration);
             var file = new FileInfo(Path.Combine(dir, name));
             long length = file.Length;
             if (length <= 0 || length % 188 != 0 || length > 64 * MiB)
-                throw new InvalidDataException("录制片段不完整");
+                throw new InvalidDataException(Ui.Text.Incomplete);
             lock (gate)
             {
                 if (history.Count >= limit)

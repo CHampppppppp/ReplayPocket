@@ -84,12 +84,12 @@ sealed class AudioWriter : IDisposable
         lock (pending)
         {
             if (error != null)
-                throw new IOException("音频写入失败", error);
+                throw new IOException(Ui.Text.WriteFailed, error);
             if (closed)
                 throw new ObjectDisposedException("AudioWriter");
             // A sustained stall follows Engine's normal encoder recovery path.
             if (pending.Count == Capacity)
-                throw new IOException("音频写入队列已满");
+                throw new IOException(Ui.Text.QueueFull);
             byte[] slot = spare.Count == 0 ? new byte[Mix.Chunk * 8] : spare.Pop();
             Buffer.BlockCopy(data, 0, slot, 0, slot.Length);
             pending.Enqueue(slot);
@@ -239,7 +239,7 @@ sealed class Source : IDisposable
         else
         {
             if (!Endpoint.All(mic).Any(x => x.Id == selected))
-                throw new IOException("设备未连接");
+                throw new IOException(Ui.Text.Unplugged);
             manager.GetDevice(selected, out device);
         }
         device.GetId(out id);
@@ -256,10 +256,10 @@ sealed class Source : IDisposable
             if (tag == 65534)
                 tag = Marshal.ReadInt32(fmt, 24);
             if (rate < 8000 || rate > 384000 || channels < 1 || channels > 32)
-                throw new IOException("不支持的设备参数");
+                throw new IOException(Ui.Text.DeviceParams);
             bool integer = tag == 1 && bytes == channels * 2;
             if (!integer && !(tag == 3 && bytes == channels * 4))
-                throw new IOException("不支持的音频格式");
+                throw new IOException(Ui.Text.AudioFormat);
             client.Initialize(0, mic ? 0u : 0x20000u, 2000000, 0, fmt, IntPtr.Zero);
             int capacity;
             client.GetBufferSize(out capacity);
@@ -347,7 +347,7 @@ sealed class Source : IDisposable
         {
             if (Warning == null)
                 Engine.Log((mic ? "mic: " : "render: ") + ex.Message);
-            Warning = mic ? "麦克风不可用" : "系统声音不可用";
+            Warning = mic ? Ui.Text.NoMic : Ui.Text.NoSound;
             Dispose();
             retry = now + Mix.Rate * 5;
         }
@@ -388,7 +388,7 @@ static class Audio
                 input.Read(mix, now, origin);
                 status(playback.Warning == null ? input.Warning
                        : input.Warning == null  ? playback.Warning
-                                                : "声音设备不可用");
+                                                : Ui.Text.NoAudio);
                 mix.Flush(enqueue, now - Mix.Rate / 12);
                 // Poll well within the 200 ms device buffer and the 83 ms mixing delay.
                 Thread.Sleep(30);

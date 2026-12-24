@@ -1,0 +1,41 @@
+![A gamer says NO to NVIDIA Instant Replay and gives ReplayPocket a thumbs-up](docs/banner.webp)
+
+# ReplayPocket [![Total GitHub release downloads](https://img.shields.io/github/downloads/CHampppppppp/ReplayPocket/total?label=downloads&color=009b80)](https://github.com/CHampppppppp/ReplayPocket/releases)
+
+[简体中文](README.md) · **English**
+
+ReplayPocket is a free, open-source alternative to NVIDIA Instant Replay.
+
+Ever hit the save shortcut after a great play, only to find that Instant Replay had turned itself off again? With ReplayPocket, press **Alt + F10** to save the last 5 minutes.
+
+**Good riddance**, NVIDIA Instant Replay!
+
+**[Download the Windows installer](https://github.com/CHampppppppp/ReplayPocket/releases/latest/download/ReplayPocket-Setup.exe)** · [Release notes](https://github.com/CHampppppppp/ReplayPocket/releases/latest)
+
+## Getting started
+
+Requires Windows 10 or later (x64). The installer, app, and uninstaller use Simplified Chinese when your Windows display language is Chinese (Simplified, China). All other display languages use English.
+
+1. Run `ReplayPocket-Setup.exe`, choose whether to start ReplayPocket when you sign in, and click **Install and launch**. If you're upgrading, save any replays you want to keep and exit the old version from the system tray first.
+2. When the tray icon turns green, press **Alt + F10** to save a replay. By default, clips go to **Videos → ReplayPocket**.
+
+Right-click the tray icon and open **Video settings** to set **Replay length** from 1 to 30 minutes. ReplayPocket uses your display’s native resolution up to 4K (3840 × 2160). By default, it follows your refresh rate up to 60 FPS. On high-refresh-rate displays, you can select up to 120 FPS under **Frame rate**.
+
+ReplayPocket continuously records your screen and system audio in the background. The microphone is off by default. You can turn it on in **Audio settings**.
+
+To uninstall, go to **Settings → Apps** in Windows. Your saved clips and preferences are kept.
+
+## Building from source
+
+Run these commands from the repository root on Windows x64. The build uses the .NET Framework C# compiler included with Windows.
+
+```bat
+get-ffmpeg.cmd
+build.cmd
+```
+
+`build.cmd test` checks language selection, preferences, display selection, audio clock drift, mixing, blocked writes, segment rotation, and low disk space. It then uses synthetic 1440p60 footage to test encoder recovery, saving, and decoding.
+
+To build the installer, add [NSIS 3](https://nsis.sourceforge.io/) (tested with 3.13) to your PATH or set `MAKENSIS` to the full path of `makensis.exe`. Run `package.cmd` after the build. The installer is written to `dist\ReplayPocket-Setup.exe`. See [setup](setup) for the installer source.
+
+ReplayPocket uses the [MIT license](LICENSE). The installer bundles FFmpeg 9.0.2 as a separate executable under [GPLv3](setup/COPYING.GPLv3). [FFmpeg source](https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz) · [Build information](setup/FFmpeg.txt)
