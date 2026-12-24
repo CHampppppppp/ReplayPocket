@@ -19,8 +19,8 @@ sealed class Ui
     }
     public string SaveHint(int value)
     {
-        return Chinese ? "保存最近 " + Minutes(value) + "，也可双击托盘图标"
-                       : "Save the last " + Minutes(value) + " by double-clicking the tray icon.";
+        return Chinese ? "只保存新增画面，最长 " + Minutes(value) + "。也可双击托盘图标保存"
+                       : "Save up to " + Minutes(value) + " of new footage. You can also double-click the tray icon.";
     }
     public string ShortcutStatus(string key, bool available)
     {

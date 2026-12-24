@@ -472,6 +472,8 @@ partial class Tray : Form
                             if (!locked)
                                 savedToast.Show(deviceName, fallback ? SavedToast.State.SavedLocal : SavedToast.State.Saved,
                                                 current.SavedSeconds);
+                            if (current == engine && !current.Recovering && !current.done)
+                                UpdateCaptureStatus();
                             Notify(fallback ? Ui.Text.SavedLocal : Ui.Text.Saved, path);
                             flash.Stop();
                             flash.Start();

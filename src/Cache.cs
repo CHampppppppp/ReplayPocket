@@ -17,7 +17,7 @@ sealed class ReplayWindow
     readonly List<Part> retired = new List<Part>();
     Part[] exporting;
     int limit;
-    long sequence;
+    long sequence, exportEnd;
 
     public volatile bool Short;
     public long Sequence
@@ -123,6 +123,7 @@ sealed class ReplayWindow
                 throw new InvalidOperationException(Ui.Text.Saving);
             var parts = history.ToArray();
             int take = Math.Min(parts.Length, Math.Max(1, seconds / SegmentSeconds));
+            exportEnd = sequence;
             exporting = new Part[take];
             Array.Copy(parts, parts.Length - take, exporting, 0, take);
             foreach (var part in exporting)
@@ -130,19 +131,27 @@ sealed class ReplayWindow
             return exporting;
         }
     }
-    public void Release()
+    public void Release(bool saved)
     {
+        Part[] discard;
         lock (gate)
         {
             if (exporting == null)
                 return;
+            // Keep the tail recorded while the MP4 was being written, including any fallback attempt.
+            // Rotation may already have retired some or all of the snapshot.
+            if (saved)
+                while (history.Count > sequence - exportEnd)
+                    retired.Add(history.Dequeue());
             foreach (var part in exporting)
                 part.Pinned = false;
             exporting = null;
-            foreach (var part in retired)
-                Remove(part.PathName);
+            discard = retired.ToArray();
             retired.Clear();
         }
+        // Deleting a long clip's segments must not block the recorder.
+        foreach (var part in discard)
+            Remove(part.PathName);
     }
 
     // Reclaim old segments first, without deleting a save in progress. Stop the

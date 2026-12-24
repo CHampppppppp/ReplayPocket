@@ -307,7 +307,7 @@ class Test
             for (int i = 0; i < 900; i++)
                 Check(BitConverter.ToInt32(bytes, i * 188 + 32) == i + 32, "snapshot order");
         }
-        w.Release();
+        w.Release(false);
         Check(Directory.GetFiles(dir).Length == 30, "clean expired files");
         w.Resize(30);
         Check(w.Count == 30, "do not resurrect expired parts");
@@ -336,7 +336,7 @@ class Test
             halted = true;
         }
         Check(halted && w.Short && pinned.All(p => File.Exists(p.PathName)), "low disk protects in-progress save");
-        w.Release();
+        w.Release(false);
         free = 950L * 1024 * 1024;
         w.CheckSpace();
         Check(w.Short && w.Count == 1 && Directory.GetFiles(dir).Length == 1, "shorten on low disk");
@@ -345,8 +345,43 @@ class Test
         for (int i = 934; i < 964; ++i)
             add(i);
         Check(!w.Short && w.Count == 30, "resume full window");
-        foreach (string f in Directory.GetFiles(dir, "p*.ts"))
-            File.Delete(f);
+        // Start with a full five-minute replay. Complete the save after three more
+        // segments have arrived, so some pinned files have already rotated out.
+        w.Resize(5);
+        for (int i = 964; i <= 1083; i++)
+            add(i);
+        var first = w.Acquire(300);
+        Check(first.Length == 150 && first.Last().PathName == Path.Combine(dir, "p1083.ts"), "full five minutes");
+        for (int i = 1084; i <= 1086; i++)
+            add(i);
+        w.Release(true);
+        Check(w.Count == 3 && w.Sequence == 1086 && Directory.GetFiles(dir).Length == 3 &&
+              first.All(part => !File.Exists(part.PathName)), "keep footage captured during export");
+
+        for (int i = 1087; i <= 1173; i++)
+            add(i);
+        var second = w.Acquire(300);
+        Check(second.Length == 90 && second.Select(p => Path.GetFileName(p.PathName)).SequenceEqual(
+                  Enumerable.Range(1084, 90).Select(i => "p" + i + ".ts")), "three new minutes, no overlap or gap");
+        w.Release(false);
+        Check(w.Acquire(300).SequenceEqual(second), "failed save keeps the same footage");
+        w.Release(true);
+        Check(w.Count == 0 && w.Acquire(300).Length == 0, "no duplicate on immediate retry");
+        w.Release(false);
+
+        for (int i = 1174; i <= 1353; i++)
+            add(i);
+        var capped = w.Acquire(300);
+        Check(capped.Length == 150 && capped.First().PathName == Path.Combine(dir, "p1204.ts"), "six minutes capped at five");
+        w.Resize(1);
+        for (int i = 1354; i <= 1385; i++)
+            add(i);
+        w.Release(true);
+        Check(w.Count == 30 && w.Acquire(60).First().PathName == Path.Combine(dir, "p1356.ts"),
+              "entire snapshot expired during export");
+        w.Release(true);
+        Check(Directory.GetFiles(dir).Length == 0, "all saved files reclaimed");
+        Console.WriteLine("5 min then 3 min, retry, no overlap, duration cap and concurrent rotation passed");
         Directory.Delete(dir);
         Console.WriteLine("All durations, pinned save, expiry, incomplete tail and low disk passed");
     }
@@ -367,6 +402,18 @@ class Test
               "encoder restart and history retention");
         Console.WriteLine("Encoder restarted with previous segments intact");
     }
+    static long SavedThrough(Engine e)
+    {
+        // A new segment can arrive between the two reads.
+        long sequence;
+        int count;
+        do
+        {
+            sequence = e.Sequence;
+            count = e.Count;
+        } while (sequence != e.Sequence);
+        return sequence - count;
+    }
     static void CheckSave(Engine e, string folder)
     {
         string custom = Path.Combine(folder, "custom folder");
@@ -380,13 +427,17 @@ class Test
         Check(first == Path.Combine(local, "test1.mp4") && File.Exists(first) && e.SavedSeconds == 6 &&
               e.saving == 0, "fallback when directory creation fails");
 
+        long firstEnd = SavedThrough(e);
         // Fail the final rename after FFmpeg has finished. Never overwrite the existing clip.
         string existing = Path.Combine(custom, "test2.mp4");
         File.WriteAllText(existing, "original");
         e.saving = 1;
         string second = e.Save(custom, "test2.mp4", 6, local);
         Check(second == Path.Combine(local, "test2.mp4") && File.Exists(second) &&
-              File.ReadAllText(existing) == "original" && e.SavedSeconds == 6, "fallback on rename failure");
+              File.ReadAllText(existing) == "original", "fallback on rename failure");
+        long secondEnd = SavedThrough(e);
+        Check(e.SavedSeconds > 0 && e.SavedSeconds == Math.Min(6L, (secondEnd - firstEnd) * ReplayWindow.SegmentSeconds),
+              "successful fallback skips the previous clip");
         Check(!Directory.GetFiles(folder, "*.partial.mp4", SearchOption.AllDirectories).Any(), "partial cleanup");
 
         e.saving = 1;
@@ -399,13 +450,16 @@ class Test
         {
             failed = true;
         }
-        Check(failed && e.saving == 0 && File.ReadAllText(existing) == "original", "both locations unavailable");
+        Check(failed && e.saving == 0 && File.ReadAllText(existing) == "original" &&
+              SavedThrough(e) == secondEnd, "both locations unavailable, keep unsaved footage");
 
         File.Delete(blocked);
         e.saving = 1;
         string normal = e.Save(blocked, "test3.mp4", 6, local);
         Check(normal == Path.Combine(blocked, "test3.mp4") && File.Exists(normal) &&
-              !File.Exists(Path.Combine(local, "test3.mp4")) && e.SavedSeconds == 6, "preferred folder recovered");
+              !File.Exists(Path.Combine(local, "test3.mp4")) && e.SavedSeconds > 0 &&
+              e.SavedSeconds == Math.Min(6L, (SavedThrough(e) - secondEnd) * ReplayWindow.SegmentSeconds),
+              "preferred folder recovered with unsaved footage");
         Console.WriteLine("Save fallback, rename conflict, double failure and recovery passed");
     }
     static int Main(string[] a)

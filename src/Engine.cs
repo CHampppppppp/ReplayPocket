@@ -348,6 +348,7 @@ sealed class Engine
 
     public string Save(string folder, string name, int seconds, string fallback)
     {
+        bool saved = false;
         try
         {
             long initial = Sequence;
@@ -372,12 +373,13 @@ sealed class Engine
                 Log("save failed in " + folder + ": " + ex.Message + " Retrying in " + fallback);
                 path = Export(fallback, name, list);
             }
+            saved = true;
             SavedSeconds = list.Length * ReplayWindow.SegmentSeconds;
             return path;
         }
         finally
         {
-            window.Release();
+            window.Release(saved);
             lock (settingsLock)
             {
                 if (pendingDuration != 0)
