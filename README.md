@@ -4,7 +4,7 @@ Nvidia（N卡）即使回放的平替
 
 如果你也为n卡屏幕录制经常自动退出而烦恼，担心录不到游戏的精彩回放，那试试ReplayPocket吧！
 
-ReplayPocket的宗旨是免费开源，易用好用，轻量无感，开销小，录制稳定。默认录制屏幕原生分辨率，最高 4K（3840 × 2160）。帧率默认取屏幕刷新率，最高 120 FPS。完美平替nvidia即时回放，让n卡录制见鬼去吧！
+ReplayPocket的宗旨是免费开源，易用好用，轻量无感，开销小，录制稳定。默认录制屏幕原生分辨率，最高 4K（3840 × 2160）。帧率默认取屏幕刷新率，最高 120 FPS。完美平替nvidia即时回放，让n卡录制**见鬼去吧**！
 
 **[下载 Windows 安装程序](https://github.com/CHampppppppp/ReplayPocket/releases/latest/download/ReplayPocket-Setup.exe)** · [版本说明](https://github.com/CHampppppppp/ReplayPocket/releases/latest)
 
