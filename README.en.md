@@ -8,6 +8,8 @@ ReplayPocket is an alternative to NVIDIA Instant Replay.
 
 Our goal is to keep ReplayPocket **lightweight and unobtrusive**, **free and open source**, **secure and reliable**, and **practical and easy to use**.
 
+![A gamer blows a feather, unboxes free source code, shields a replay, and presses Alt + F10 to save a clip.](docs/features-en.webp)
+
 Ever hit the save shortcut after a great play, only to find that Instant Replay had turned itself off again? With ReplayPocket, press **Alt + F10** to save the last 5 minutes.
 
 **Good riddance**, NVIDIA Instant Replay!

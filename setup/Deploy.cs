@@ -10,7 +10,8 @@ static class Deploy
     const string App = "ReplayPocket.exe";
     const string Encoder = @"bin\ffmpeg.exe";
     static readonly string[] Files = { @"bin\COPYING.GPLv3", @"bin\FFmpeg.txt", "LICENSE", "README.md",
-                                       "README.en.md", @"docs\banner.webp", "Uninstall.exe", Encoder, App };
+                                       "README.en.md", @"docs\banner.webp", @"docs\features-zh.webp",
+                                       @"docs\features-en.webp", "Uninstall.exe", Encoder, App };
 
     static byte[] Digest(string file)
     {
