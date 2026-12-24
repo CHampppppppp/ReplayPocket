@@ -196,10 +196,12 @@ partial class Tray : Form
         RefreshStatus();
     }
 
+    string lastSaveFolder;
     void OpenFolder()
     {
-        Directory.CreateDirectory(options.Folder);
-        Process.Start("explorer.exe", "\"" + options.Folder + "\"");
+        string folder = lastSaveFolder ?? options.Folder;
+        Directory.CreateDirectory(folder);
+        Process.Start("explorer.exe", "\"" + folder + "\"");
     }
 
     void BuildMenu()
@@ -443,11 +445,11 @@ partial class Tray : Form
         int seconds = options.ReplayMinutes * 60;
         string name = "Replay-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff") + ".mp4";
         ThreadPool.QueueUserWorkItem(delegate {
-            string error = null;
+            string error = null, path = null;
             try
             {
-                current.Save(Path.Combine(folder, name), seconds);
-                Engine.Log("saved " + name);
+                path = current.Save(folder, name, seconds, Engine.LocalVideos);
+                Engine.Log("saved " + path);
             }
             catch (Exception x)
             {
@@ -461,18 +463,26 @@ partial class Tray : Form
                         if (closing)
                             return;
                         SetSaving(false);
-                        if (!locked)
-                            savedToast.Show(deviceName, error == null ? SavedToast.State.Saved : SavedToast.State.Failed,
-                                            current.SavedSeconds);
                         if (error == null)
                         {
-                            Notify(Ui.Text.Saved, name);
+                            string destination = Path.GetDirectoryName(path);
+                            bool fallback = !Engine.SameFolder(destination, folder);
+                            if (Engine.SameFolder(options.Folder, folder))
+                                lastSaveFolder = destination;
+                            if (!locked)
+                                savedToast.Show(deviceName, fallback ? SavedToast.State.SavedLocal : SavedToast.State.Saved,
+                                                current.SavedSeconds);
+                            Notify(fallback ? Ui.Text.SavedLocal : Ui.Text.Saved, path);
                             flash.Stop();
                             flash.Start();
                             UpdateIcon();
                         }
                         else
+                        {
+                            if (!locked)
+                                savedToast.Show(deviceName, SavedToast.State.Failed);
                             Notify(Ui.Text.CannotSave, error, true);
+                        }
                     });
                 }
                 catch

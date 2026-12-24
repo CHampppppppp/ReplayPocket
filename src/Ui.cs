@@ -86,6 +86,13 @@ sealed class Ui
     public string NotReady { get { return Chinese ? "尚未录制" : "No replay yet"; } }
     public string CheckIcon { get { return Chinese ? "请确认托盘图标为绿色" : "Wait for the tray icon to turn green."; } }
     public string Saved { get { return Chinese ? "回放已保存" : "Replay saved"; } }
+    public string SavedLocal
+    {
+        get {
+            string drive = System.IO.Path.GetPathRoot(Engine.LocalVideos).TrimEnd('\\');
+            return Chinese ? "已存至 " + drive : "Saved to " + drive;
+        }
+    }
     public string CannotSave { get { return Chinese ? "无法保存" : "Could not save replay"; } }
     public string MissingEncoder
     {

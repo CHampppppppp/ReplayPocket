@@ -23,6 +23,8 @@ Requires Windows 10 or later (x64). The installer, app, and uninstaller use Simp
 1. Run `ReplayPocket-Setup.exe`, choose whether to start ReplayPocket when you sign in, and click **Install and launch**. If you're upgrading, save any replays you want to keep and exit the old version from the system tray first.
 2. When the tray icon turns green, press **Alt + F10** to save a replay. By default, clips go to **Videos → ReplayPocket**.
 
+If a drive disconnects, a folder becomes unwritable, or the disk fills up, ReplayPocket retries the same clip once in `%USERPROFILE%\Videos\ReplayPocket` (usually on C:). The notification shows the drive used for the retry. Right-click the tray icon and choose **Open folder** to find the clip. Your next save still tries your chosen folder first.
+
 Right-click the tray icon and open **Video settings** to set **Replay length** from 1 to 30 minutes. ReplayPocket uses your display’s native resolution up to 4K (3840 × 2160). By default, it follows your refresh rate up to 60 FPS. On high-refresh-rate displays, you can select up to 120 FPS under **Frame rate**.
 
 ReplayPocket continuously records your screen and system audio in the background. The microphone is off by default. You can turn it on in **Audio settings**.
@@ -38,7 +40,7 @@ get-ffmpeg.cmd
 build.cmd
 ```
 
-`build.cmd test` checks language selection, preferences, display selection, audio clock drift, mixing, blocked writes, segment rotation, and low disk space. It then uses synthetic 1440p60 footage to test encoder recovery, saving, and decoding.
+`build.cmd test` checks language selection, preferences, display selection, audio clock drift, mixing, blocked writes, segment rotation, and low disk space. It then uses synthetic 1440p60 footage to test encoder recovery, save fallback, recovery of the preferred folder, and decoding.
 
 To build the installer, add [NSIS 3](https://nsis.sourceforge.io/) (tested with 3.13) to your PATH or set `MAKENSIS` to the full path of `makensis.exe`. Run `package.cmd` after the build. The installer is written to `dist\ReplayPocket-Setup.exe`. See [setup](setup) for the installer source.
 

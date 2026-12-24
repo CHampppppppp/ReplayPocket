@@ -9,8 +9,13 @@ sealed class Engine
     public static readonly string FF = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "bin", "ffmpeg.exe");
     public static readonly string Root =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ReplayPocket");
+    // The Windows Videos library may itself point to the disconnected drive.
+    public static readonly string LocalVideos =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos", "ReplayPocket");
+    static readonly string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos,
+                                                              Environment.SpecialFolderOption.DoNotVerify);
     public static readonly string DefaultVideos =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "ReplayPocket");
+        string.IsNullOrEmpty(videos) ? LocalVideos : Path.Combine(videos, "ReplayPocket");
     public static void Log(string note)
     {
         try
@@ -336,19 +341,64 @@ sealed class Engine
             Clean(dir);
     }
     public int SavedSeconds { get; private set; }
-    public string Save(string path, int seconds)
+    public static bool SameFolder(string a, string b)
     {
-        string tmp = path + "." + Guid.NewGuid().ToString("N") + ".partial.mp4";
+        return string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public string Save(string folder, string name, int seconds, string fallback)
+    {
         try
         {
-
             long initial = Sequence;
             for (int i = 0; i < 28 && !done && !Recovering && Sequence == initial; ++i)
                 Thread.Sleep(200);
             var list = window.Acquire(seconds);
             if (list.Length == 0)
                 throw new Exception(Ui.Text.NoSegments);
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
+
+            // Pin one snapshot across both attempts, even if capture advances or restarts.
+            string path;
+            try
+            {
+                path = Export(folder, name, list);
+            }
+            catch (Exception ex)
+            {
+                if (SameFolder(folder, fallback) ||
+                    !(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                      ex is NotSupportedException || ex is System.Security.SecurityException))
+                    throw;
+                Log("save failed in " + folder + ": " + ex.Message + " Retrying in " + fallback);
+                path = Export(fallback, name, list);
+            }
+            SavedSeconds = list.Length * ReplayWindow.SegmentSeconds;
+            return path;
+        }
+        finally
+        {
+            window.Release();
+            lock (settingsLock)
+            {
+                if (pendingDuration != 0)
+                {
+                    window.Resize(pendingDuration);
+                    pendingDuration = 0;
+                }
+                Interlocked.Exchange(ref saving, 0);
+            }
+            if (done && stopped)
+                Clean(dir);
+        }
+    }
+
+    string Export(string folder, string name, ReplayWindow.Part[] list)
+    {
+        string path = Path.Combine(folder, name);
+        string tmp = path + "." + Guid.NewGuid().ToString("N") + ".partial.mp4";
+        try
+        {
+            Directory.CreateDirectory(folder);
             using (
                 var p = Proc(
                     dir,
@@ -373,7 +423,7 @@ sealed class Engine
                             item.CopyTo(output, buffer);
                     }
                     if (!p.WaitForExit(60000) || p.ExitCode != 0 || new FileInfo(tmp).Length < 1024)
-                        throw new Exception(Ui.Text.MuxError);
+                        throw new IOException(Ui.Text.MuxError);
                 }
                 finally
                 {
@@ -382,7 +432,6 @@ sealed class Engine
                 }
             }
             File.Move(tmp, path);
-            SavedSeconds = list.Length * ReplayWindow.SegmentSeconds;
             return path;
         }
         finally
@@ -395,18 +444,6 @@ sealed class Engine
             catch
             {
             }
-            window.Release();
-            lock (settingsLock)
-            {
-                if (pendingDuration != 0)
-                {
-                    window.Resize(pendingDuration);
-                    pendingDuration = 0;
-                }
-                Interlocked.Exchange(ref saving, 0);
-            }
-            if (done && stopped)
-                Clean(dir);
         }
     }
 }

@@ -367,6 +367,47 @@ class Test
               "encoder restart and history retention");
         Console.WriteLine("Encoder restarted with previous segments intact");
     }
+    static void CheckSave(Engine e, string folder)
+    {
+        string custom = Path.Combine(folder, "custom folder");
+        string local = Path.Combine(folder, "local");
+        string blocked = Path.Combine(folder, "blocked");
+        File.WriteAllText(blocked, "not a directory");
+        Check(Engine.SameFolder(local, local.ToUpperInvariant() + "\\"), "same location");
+
+        e.saving = 1;
+        string first = e.Save(blocked, "test1.mp4", 6, local);
+        Check(first == Path.Combine(local, "test1.mp4") && File.Exists(first) && e.SavedSeconds == 6 &&
+              e.saving == 0, "fallback when directory creation fails");
+
+        // Fail the final rename after FFmpeg has finished. Never overwrite the existing clip.
+        string existing = Path.Combine(custom, "test2.mp4");
+        File.WriteAllText(existing, "original");
+        e.saving = 1;
+        string second = e.Save(custom, "test2.mp4", 6, local);
+        Check(second == Path.Combine(local, "test2.mp4") && File.Exists(second) &&
+              File.ReadAllText(existing) == "original" && e.SavedSeconds == 6, "fallback on rename failure");
+        Check(!Directory.GetFiles(folder, "*.partial.mp4", SearchOption.AllDirectories).Any(), "partial cleanup");
+
+        e.saving = 1;
+        bool failed = false;
+        try
+        {
+            e.Save(blocked, "error.mp4", 6, existing);
+        }
+        catch (IOException)
+        {
+            failed = true;
+        }
+        Check(failed && e.saving == 0 && File.ReadAllText(existing) == "original", "both locations unavailable");
+
+        File.Delete(blocked);
+        e.saving = 1;
+        string normal = e.Save(blocked, "test3.mp4", 6, local);
+        Check(normal == Path.Combine(blocked, "test3.mp4") && File.Exists(normal) &&
+              !File.Exists(Path.Combine(local, "test3.mp4")) && e.SavedSeconds == 6, "preferred folder recovered");
+        Console.WriteLine("Save fallback, rename conflict, double failure and recovery passed");
+    }
     static int Main(string[] a)
     {
         string folder = Path.GetFullPath(a[0]);
@@ -388,13 +429,7 @@ class Test
             if (e.Count < 4)
                 return 1;
             CheckRecovery(e);
-            for (int n = 1; n <= 2; n++)
-            {
-                e.saving = 1;
-                Console.WriteLine(e.Save(Path.Combine(folder, "custom folder", "test" + n + ".mp4"), 6));
-                Check(e.SavedSeconds == 6, "saved duration for notification");
-                Console.WriteLine("Segments " + e.Count);
-            }
+            CheckSave(e, folder);
         }
         finally
         {

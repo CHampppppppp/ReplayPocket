@@ -7,7 +7,7 @@ ManifestSupportedOS all
 !include "x64.nsh"
 !include "WinVer.nsh"
 
-!define VERSION "1.0.4"
+!define VERSION "1.0.5"
 !define APP "ReplayPocket"
 !define RUN "Software\Microsoft\Windows\CurrentVersion\Run"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\ReplayPocket"

@@ -15,7 +15,7 @@ if errorlevel 1 exit /b 1
 set "dest=test-output\%RANDOM%-%RANDOM%"
 ReplayTest.exe "%dest%"
 if errorlevel 1 exit /b 1
-for %%N in (1 2) do (
-    bin\ffmpeg.exe -v error -xerror -i "%dest%\custom folder\test%%N.mp4" -map 0:v -map 0:a -f null - || exit /b 1
+for %%F in (local\test1.mp4 local\test2.mp4 blocked\test3.mp4) do (
+    bin\ffmpeg.exe -v error -xerror -i "%dest%\%%F" -map 0:v -map 0:a -f null - || exit /b 1
 )
-echo Both synthetic clips decoded successfully.
+echo All three synthetic clips decoded successfully.

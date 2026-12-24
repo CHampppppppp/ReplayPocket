@@ -17,6 +17,8 @@ partial class Tray
         var next = options.Copy();
         apply(next);
         next.Save(Engine.Root);
+        if (!Engine.SameFolder(options.Folder, next.Folder))
+            lastSaveFolder = null;
         options = next;
         sound.Checked = options.Playback;
         mic.Checked = options.Microphone;
