@@ -1,16 +1,16 @@
-![同一位玩家对 NVIDIA 即时回放生气地说 NO，对 ReplayPocket 笑着竖起大拇指说 YES](docs/banner.webp)
 
 # ReplayPocket [![GitHub Releases 累计下载量](https://img.shields.io/github/downloads/CHampppppppp/ReplayPocket/total?label=downloads&color=009b80)](https://github.com/CHampppppppp/ReplayPocket/releases)
 
 **简体中文** · [English](README.en.md)
 
+打完一局，想存下精彩操作，才发现 N 卡即时回放又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近的精彩画面。
+
 ReplayPocket 是 NVIDIA 即时回放（Instant Replay）的平替。
 
-我们的宗旨是**轻量无感、开源免费、安全稳定、好用易用**。
+![同一位玩家对 NVIDIA 即时回放生气地说 NO，对 ReplayPocket 笑着竖起大拇指说 YES](docs/banner.webp)
 
 ![四格漫画中，玩家吹起羽毛、打开免费的源码包、用盾牌守护回放，按 Alt + F10 保存精彩瞬间](docs/features-zh.webp)
 
-打完一局，想存下精彩操作，才发现 N 卡即时回放又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近的精彩画面，默认最长 5 分钟。
 
 让 N 卡即时回放**见鬼去吧**！
 
