@@ -1,18 +1,14 @@
-![A gamer says NO to NVIDIA Instant Replay and gives ReplayPocket a thumbs-up](docs/banner.webp)
-
 # ReplayPocket [![Total GitHub release downloads](https://img.shields.io/github/downloads/CHampppppppp/ReplayPocket/total?label=downloads&color=009b80)](https://github.com/CHampppppppp/ReplayPocket/releases)
 
 [简体中文](README.md) · **English**
 
-ReplayPocket is an alternative to NVIDIA Instant Replay.
+Ever finish a match, try to save your best play, and realize NVIDIA Instant Replay turned itself off again? Give ReplayPocket a try. Just press **Alt + F10** to save the highlight.
 
-Our goal is to keep ReplayPocket **lightweight and unobtrusive**, **free and open source**, **secure and reliable**, and **practical and easy to use**.
+ReplayPocket is an alternative to NVIDIA Instant Replay. **Good riddance**, NVIDIA Instant Replay!
+
+![A gamer says NO to NVIDIA Instant Replay and gives ReplayPocket a thumbs-up](docs/banner.webp)
 
 ![A gamer blows a feather, unboxes free source code, shields a replay, and presses Alt + F10 to save a clip.](docs/features-en.webp)
-
-Ever hit the save shortcut after a great play, only to find that Instant Replay had turned itself off again? With ReplayPocket, press **Alt + F10** to save up to 5 minutes of recent footage by default.
-
-**Good riddance**, NVIDIA Instant Replay!
 
 **[Download the Windows installer](https://github.com/CHampppppppp/ReplayPocket/releases/latest/download/ReplayPocket-Setup.exe)** · [Release notes](https://github.com/CHampppppppp/ReplayPocket/releases/latest)
 
