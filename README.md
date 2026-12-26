@@ -5,14 +5,11 @@
 
 打完一局，想存下精彩操作，才发现 N 卡即时回放又自己关了？试试 ReplayPocket，按 **Alt + F10** 就能保存最近的精彩画面。
 
-ReplayPocket 是 NVIDIA 即时回放（Instant Replay）的平替。
+ReplayPocket 是 NVIDIA 即时回放（Instant Replay）的平替。让 N 卡即时回放**见鬼去吧**！
 
 ![同一位玩家对 NVIDIA 即时回放生气地说 NO，对 ReplayPocket 笑着竖起大拇指说 YES](docs/banner.webp)
 
 ![四格漫画中，玩家吹起羽毛、打开免费的源码包、用盾牌守护回放，按 Alt + F10 保存精彩瞬间](docs/features-zh.webp)
-
-
-让 N 卡即时回放**见鬼去吧**！
 
 **[下载 Windows 安装程序](https://github.com/CHampppppppp/ReplayPocket/releases/latest/download/ReplayPocket-Setup.exe)** · [版本说明](https://github.com/CHampppppppp/ReplayPocket/releases/latest)
 
