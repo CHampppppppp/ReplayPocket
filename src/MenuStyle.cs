@@ -11,6 +11,8 @@ enum Symbol
     None,
     Status,
     Save,
+    Camera,
+    PhotoSettings,
     Folder,
     Screen,
     Audio,
@@ -444,6 +446,17 @@ sealed class MenuStyle : ToolStripRenderer, IDisposable
                 g.DrawLine(pen, 9, 2, 9, 11);
                 g.DrawLines(pen, new[] { new Point(5, 7), new Point(9, 11), new Point(13, 7) });
                 g.DrawLines(pen, new[] { new Point(2, 11), new Point(2, 15), new Point(16, 15), new Point(16, 11) });
+                break;
+            case Symbol.Camera:
+                g.DrawPolygon(pen, new[] { new Point(2, 5), new Point(6, 5), new Point(7, 3), new Point(11, 3),
+                                           new Point(12, 5), new Point(16, 5), new Point(16, 15), new Point(2, 15) });
+                g.DrawEllipse(pen, 6, 7, 6, 6);
+                break;
+            case Symbol.PhotoSettings:
+                using (var box = RoundBox(new RectangleF(2, 3, 14, 12), 1.6f)) g.DrawPath(pen, box);
+                g.DrawEllipse(pen, 5, 6, 2, 2);
+                g.DrawLines(pen, new[] { new Point(2, 13), new Point(6, 10), new Point(8, 12),
+                                         new Point(12, 8), new Point(16, 12) });
                 break;
             case Symbol.Folder:
                 g.DrawPolygon(pen, new[] { new Point(2, 4), new Point(7, 4), new Point(9, 6), new Point(16, 6),

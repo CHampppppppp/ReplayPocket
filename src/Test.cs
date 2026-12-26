@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.IO;
+using System.Drawing;
 using System.Threading;
 
 class Test
@@ -40,6 +41,8 @@ class Test
         File.WriteAllText(settings, "<Preferences><Microphone>true</Microphone></Preferences>");
         var legacy = Preferences.Load(folder);
         Check(legacy.ReplayMinutes == 5 && legacy.Microphone, "settings without a duration");
+        Check(legacy.PhotosEnabled && legacy.PhotoShortcut == (int)System.Windows.Forms.Keys.F9 && !legacy.NativePhotos &&
+              legacy.Shortcut == Preferences.DefaultShortcut, "upgrade without screenshot settings");
         foreach (int invalid in new[] { -1, 0, 31, int.MaxValue })
         {
             legacy.ReplayMinutes = invalid;
@@ -55,9 +58,14 @@ class Test
         p.Microphone = true;
         p.Playback = false;
         p.ReplayMinutes = 17;
+        p.PhotoShortcut = (int)System.Windows.Forms.Keys.F7;
+        p.PhotosEnabled = false;
+        p.NativePhotos = true;
         p.Save(folder);
         var read = Preferences.Load(folder);
         Check(read.ReplayMinutes == 17, "persist duration");
+        Check(!read.PhotosEnabled && read.PhotoShortcut == p.PhotoShortcut && read.NativePhotos && read.Shortcut == p.Shortcut,
+              "independent screenshot preferences");
         Check(read.Input == p.InputId && read.Output == null && read.ScreenId == p.ScreenId && read.Folder == p.Folder,
               "settings");
         read.Microphone = false;
@@ -104,6 +112,15 @@ class Test
                   fast.WithLimits(defaults).FormatText == "2560 × 1440 · 60 FPS" &&
                   frac.FormatText == "1920 × 1080 · " + (59.94).ToString("0.##") + " FPS",
               "tray shows effective recording parameters");
+        Check(Screenshot.OutputSize(fast, limit) == new Size(1920, 1080) &&
+              Screenshot.OutputSize(large, defaults) == new Size(3840, 2160) &&
+              Screenshot.OutputSize(portrait, limit) == new Size(1080, 1920), "match replay resolution");
+        var native = limit.Copy();
+        native.NativePhotos = true;
+        Check(Screenshot.OutputSize(fast, native) == new Size(2560, 1440) &&
+              Screenshot.OutputSize(large, native) == new Size(5120, 2880) &&
+              Screenshot.OutputSize(wide, native) == new Size(5120, 1440) &&
+              fast.WithLimits(native).VideoWidth == 1920, "native photo does not change video limits");
         var onlyFps = fast.WithLimits(new Preferences { FrameRateLimit = 24 });
         Check(onlyFps.VideoWidth == 2560 && onlyFps.Rate == "24" && onlyFps.Filter.Contains("framerate=24"),
               "fps only");
@@ -272,6 +289,40 @@ class Test
                       "audio timeline, silence and ring wrap");
             }
         }
+    }
+    static void CheckPhotos(string folder)
+    {
+        string target = Path.Combine(folder, "photos");
+        string local = Path.Combine(folder, "backup");
+        const string name = "Screenshot-test.png";
+        using (var frame = new Bitmap(160, 90, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+        {
+            using (var g = Graphics.FromImage(frame))
+                g.Clear(Color.Navy);
+            frame.SetPixel(0, 0, Color.Red);
+            frame.SetPixel(159, 89, Color.Lime);
+            string original = Screenshot.Save(frame, frame.Size, name, target, local);
+            Check(original == Path.Combine(target, name) && !Directory.Exists(local), "photo in preferred folder");
+            string small = Screenshot.Save(frame, new Size(80, 45), name, target, local);
+            Check(small == Path.Combine(local, name), "photo fallback on name collision");
+            using (var photo = new Bitmap(original))
+            using (var resized = new Bitmap(small))
+            {
+                Check(photo.RawFormat.Guid == System.Drawing.Imaging.ImageFormat.Png.Guid &&
+                      photo.Size == frame.Size && photo.GetPixel(0, 0).ToArgb() == Color.Red.ToArgb() &&
+                      photo.GetPixel(159, 89).ToArgb() == Color.Lime.ToArgb(), "lossless screenshot");
+                Check(resized.Size == new Size(80, 45) && resized.GetPixel(30, 30).ToArgb() == Color.Navy.ToArgb(),
+                      "scaled PNG");
+            }
+            string retry = Screenshot.Save(frame, frame.Size, "retry.png", original, local);
+            Check(File.ReadAllBytes(original).SequenceEqual(File.ReadAllBytes(retry)), "identical local retry");
+            bool failed = false;
+            try { Screenshot.Save(frame, frame.Size, name, original, small); }
+            catch (IOException) { failed = true; }
+            Check(failed && !Directory.GetFiles(folder, "*.partial.png", SearchOption.AllDirectories).Any(),
+                  "photo failure cleanup");
+        }
+        Console.WriteLine("PNG pixels, scaling, name collision, fallback and cleanup passed");
     }
     static void CheckWindow(string folder)
     {
@@ -467,6 +518,7 @@ class Test
         string folder = Path.GetFullPath(a[0]);
         CheckLanguages();
         CheckOptions(folder);
+        CheckPhotos(folder);
         CheckWindow(folder);
         var display =
             a.Length > 1 && a[1] == "4k"   ? new Display { Width = 3840, Height = 2160, Numerator = 144, Nvidia = true }

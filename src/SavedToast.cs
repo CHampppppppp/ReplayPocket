@@ -50,6 +50,9 @@ sealed class SavedToast : NativeWindow, IDisposable
         Saved,
         SavedLocal,
         Failed,
+        Photo,
+        PhotoLocal,
+        PhotoFailed,
         Empty
     }
 
@@ -62,8 +65,9 @@ sealed class SavedToast : NativeWindow, IDisposable
         try
         {
             bool saved = state == State.Saved || state == State.SavedLocal;
+            bool photo = state == State.Photo || state == State.PhotoLocal;
             Color accent = state == State.Saving ? Color.FromArgb(146, 199, 255)
-                         : saved ? Color.FromArgb(86, 218, 176)
+                         : saved || photo ? Color.FromArgb(86, 218, 176)
                                  : Color.FromArgb(255, 178, 126);
             using (var g = Graphics.FromImage(image))
             using (var box = MenuStyle.RoundBox(new RectangleF(1, 1, 216, 56), 11))
@@ -85,9 +89,15 @@ sealed class SavedToast : NativeWindow, IDisposable
                 g.FillEllipse(badge, 17, 17, 24, 24);
                 mark.StartCap = mark.EndCap = LineCap.Round;
                 mark.LineJoin = LineJoin.Round;
-                if (saved)
-                {
+                if (saved || photo)
                     g.DrawLines(mark, new[] { new PointF(23.8f, 29), new PointF(27.4f, 32.6f), new PointF(34.4f, 25.6f) });
+                if (photo)
+                {
+                    string title = state == State.PhotoLocal ? Ui.Text.SavedLocal : Ui.Text.PhotoSaved;
+                    g.DrawString(title, label, Brushes.White, new RectangleF(44, 0, 154, 57), center);
+                }
+                else if (saved)
+                {
                     string title = state == State.SavedLocal ? Ui.Text.SavedLocal : Ui.Text.Saved;
                     g.DrawString(title, label, Brushes.White, new RectangleF(46, 0, 91, 57), center);
                     g.DrawLine(edge, 146, 20, 146, 38);
@@ -108,7 +118,8 @@ sealed class SavedToast : NativeWindow, IDisposable
                     }
                     else
                     {
-                        text = state == State.Empty ? Ui.Text.EmptyToast : Ui.Text.FailedToast;
+                        text = state == State.PhotoFailed ? Ui.Text.PhotoFailed
+                             : state == State.Empty ? Ui.Text.EmptyToast : Ui.Text.FailedToast;
                         g.DrawLine(mark, 29, 23, 29, 30);
                         g.DrawLine(mark, 29, 34, 29, 34.4f);
                     }

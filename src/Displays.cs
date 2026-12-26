@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 sealed class Display
 {
     public string Id, Label, DeviceName;
-    public int Width, Height, Adapter, Output;
+    public int Left, Top, Width, Height, Adapter, Output;
     public bool Primary, Nvidia;
     public string DeviceArgs
     {
@@ -245,6 +245,8 @@ sealed class Display
                                                        Adapter = a,
                                                        Output = i,
                                                        Primary = d.Left == 0 && d.Top == 0,
+                                                       Left = d.Left,
+                                                       Top = d.Top,
                                                        Width = d.Right - d.Left,
                                                        Height = d.Bottom - d.Top,
                                                        Nvidia = gpu.Vendor == 0x10de,

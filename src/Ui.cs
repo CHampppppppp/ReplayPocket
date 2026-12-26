@@ -37,6 +37,17 @@ sealed class Ui
         return Chinese ? "已录制 " + duration : duration;
     }
 
+    public string TakePhoto { get { return Chinese ? "拍照" : "Take screenshot"; } }
+    public string EnablePhotos { get { return Chinese ? "启用拍照" : "Enable screenshots"; } }
+    public string Off { get { return Chinese ? "已关闭" : "Off"; } }
+    public string PhotoSettings { get { return Chinese ? "拍照设置" : "Screenshot settings"; } }
+    public string PhotoShortcut { get { return Chinese ? "拍照快捷键" : "Screenshot shortcut"; } }
+    public string PhotoHint { get { return Chinese ? "截取回放所选屏幕，保存为 PNG" : "Save the replay display as a PNG."; } }
+    public string PhotoFollow { get { return Chinese ? "跟随回放" : "Match replay"; } }
+    public string PhotoNative { get { return Chinese ? "最高 · 屏幕原生" : "Highest · Native"; } }
+    public string PhotoSaved { get { return Chinese ? "截图已保存" : "Screenshot saved"; } }
+    public string PhotoFailed { get { return Chinese ? "截图保存失败" : "Screenshot failed"; } }
+    public string PhotoBusy { get { return Chinese ? "截图保存中，请稍后再试" : "Saving screenshots. Try again shortly."; } }
     public string SaveReplay { get { return Chinese ? "保存回放" : "Save replay"; } }
     public string OpenFolder { get { return Chinese ? "打开文件夹" : "Open folder"; } }
     public string Video { get { return Chinese ? "视频设置" : "Video settings"; } }
@@ -51,7 +62,7 @@ sealed class Ui
     public string ExitTip { get { return Chinese ? "退出会清空尚未保存的回放" : "Exiting clears the unsaved replay"; } }
     public string WaitForSave
     {
-        get { return Chinese ? "请在保存完成后退出" : "Wait for the replay to finish saving before you exit."; }
+        get { return Chinese ? "请在保存完成后退出" : "Wait for saving to finish before you exit."; }
     }
     public string OperationFailed { get { return Chinese ? "操作未完成" : "Action failed"; } }
     public string Status { get { return Chinese ? "录制状态" : "Recording status"; } }
@@ -114,7 +125,7 @@ sealed class Ui
     public string Cancel { get { return Chinese ? "取消" : "Cancel"; } }
     public string Save { get { return Chinese ? "保存" : "Save"; } }
 
-    public string FolderPrompt { get { return Chinese ? "选择保存位置（仅限新回放）" : "Choose a folder for new replays"; } }
+    public string FolderPrompt { get { return Chinese ? "选择回放和截图的保存位置" : "Choose a folder for replays and screenshots"; } }
     public string LocationChanged { get { return Chinese ? "保存位置已更新" : "Save location updated"; } }
     public string Unchanged { get { return Chinese ? "设置未更改" : "Settings unchanged"; } }
     public string SystemDefault { get { return Chinese ? "系统默认" : "System default"; } }

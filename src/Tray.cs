@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Linq;
 using Microsoft.Win32;
 
@@ -32,7 +33,8 @@ partial class Tray : Form
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly MenuStyle style = new MenuStyle();
     Engine engine;
-    MenuRow status, statusDetail, notice, save, sound, startup;
+    MenuRow status, statusDetail, notice, save, photo, sound, startup;
+    int pendingPhotos;
     bool locked, busy, hot, closing, failed;
     long last;
     string lastStatus = "";
@@ -224,12 +226,14 @@ partial class Tray : Form
 
         menu.Items.Add(new ToolStripSeparator());
         save = Add(Ui.Text.SaveReplay, Save, symbol: Symbol.Save);
-        editKey = Add(Ui.Text.EditShortcut, EditShortcut, status);
-        KeyLabels();
+        editKey = Add(Ui.Text.EditShortcut, () => EditShortcut(false), status);
+        photo = Add(Ui.Text.TakePhoto, () => BeginInvoke((Action)TakePhoto), symbol: Symbol.Camera);
+        photo.ToolTipText = Ui.Text.PhotoHint;
         Add(Ui.Text.OpenFolder, OpenFolder, symbol: Symbol.Folder);
 
         menu.Items.Add(new ToolStripSeparator());
         AddOptions();
+        KeyLabels();
         menu.Items.Add(new ToolStripSeparator());
         startup = Add(Ui.Text.Startup, () =>
                                   {
@@ -242,7 +246,7 @@ partial class Tray : Form
         Add(Ui.Text.Exit,
             () =>
             {
-                if (busy)
+                if (busy || pendingPhotos > 0)
                 {
                     Notify(Ui.Text.Saving, Ui.Text.WaitForSave);
                     return;
@@ -284,7 +288,8 @@ partial class Tray : Form
         Text = "ReplayPocket.Tray";
         ShowInTaskbar = false;
         WTSRegisterSessionNotification(Handle, 0);
-        hot = RegisterSaveKey(saveKeyId, SaveKeys);
+        hot = RegisterKey(saveKeyId, SaveKeys);
+        photoHot = TryRegisterPhotoKey();
         flash.Tick += (s, e) =>
         {
             flash.Stop();
@@ -298,7 +303,10 @@ partial class Tray : Form
         tray.Visible = true;
         if (!hot)
             Notify(Ui.Text.ShortcutStatus(FormatKeys(SaveKeys), false), Ui.Text.DoubleClick, true);
-        Engine.Log("tray started, " + FormatKeys(SaveKeys) + "=" + hot + " audio=" + options.Playback +
+        if (options.PhotosEnabled && !photoHot)
+            Notify(Ui.Text.ShortcutStatus(FormatKeys(PhotoKeys), false), Ui.Text.PhotoSettings, true);
+        Engine.Log("tray started, " + FormatKeys(SaveKeys) + "=" + hot + " photo=" + FormatKeys(PhotoKeys) +
+                   "=" + (options.PhotosEnabled ? photoHot.ToString() : "off") + " audio=" + options.Playback +
                    " auto=" + Auto);
         timer.Interval = 1500;
         timer.Tick += (s, e) => Tick();
@@ -358,11 +366,17 @@ partial class Tray : Form
     {
         if (closing)
             return;
-        if (!hot && !locked && !editing && RegisterSaveKey(saveKeyId, SaveKeys))
+        if (!hot && !locked && !editing && RegisterKey(saveKeyId, SaveKeys))
         {
             hot = true;
             KeyLabels();
             Notify(Ui.Text.ShortcutStatus(FormatKeys(SaveKeys), true), Ui.Text.SaveTip);
+        }
+        if (!photoHot && !locked && !editing && TryRegisterPhotoKey())
+        {
+            photoHot = true;
+            KeyLabels();
+            Notify(Ui.Text.ShortcutStatus(FormatKeys(PhotoKeys), true), Ui.Text.PhotoHint);
         }
         if (locked)
         {
@@ -413,6 +427,63 @@ partial class Tray : Form
             Fail(x.Message);
         }
     }
+    bool RememberDestination(string folder, string path)
+    {
+        string destination = Path.GetDirectoryName(path);
+        if (Engine.SameFolder(options.Folder, folder))
+            lastSaveFolder = destination;
+        return !Engine.SameFolder(destination, folder);
+    }
+
+    async void TakePhoto()
+    {
+        if (closing || locked || editing || !options.PhotosEnabled)
+            return;
+        string device = selectedScreen == null ? null : selectedScreen.DeviceName;
+        // Bound full-resolution bitmaps when a drive is slow or offline.
+        if (pendingPhotos >= 3)
+        {
+            PhotoError(device, Ui.Text.PhotoBusy);
+            return;
+        }
+        pendingPhotos++;
+        try
+        {
+            string name = "Screenshot-" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss-fff") + ".png";
+            string folder = options.Folder;
+            var display = Display.Select(Display.All(), options.ScreenId);
+            device = display.DeviceName;
+            var size = Screenshot.OutputSize(display, options);
+            string path;
+            // Grab the frame now. Only encoding and disk I/O run in the background.
+            using (var frame = Screenshot.Capture(display))
+                path = await Task.Run(() => Screenshot.Save(frame, size, name, folder, Engine.LocalVideos));
+            if (closing)
+                return;
+            Engine.Log("screenshot " + size.Width + "x" + size.Height + " " + path);
+            bool fallback = RememberDestination(folder, path);
+            Notify(fallback ? Ui.Text.SavedLocal : Ui.Text.PhotoSaved, path);
+            if (!locked)
+                savedToast.Show(device, fallback ? SavedToast.State.PhotoLocal : SavedToast.State.Photo);
+        }
+        catch (Exception ex)
+        {
+            if (!closing)
+                PhotoError(device, ex.Message);
+        }
+        finally
+        {
+            pendingPhotos--;
+        }
+    }
+
+    void PhotoError(string device, string error)
+    {
+        Notify(Ui.Text.PhotoFailed, error, true);
+        if (!locked)
+            savedToast.Show(device, SavedToast.State.PhotoFailed);
+    }
+
     void SetSaving(bool saving)
     {
         busy = saving;
@@ -465,10 +536,7 @@ partial class Tray : Form
                         SetSaving(false);
                         if (error == null)
                         {
-                            string destination = Path.GetDirectoryName(path);
-                            bool fallback = !Engine.SameFolder(destination, folder);
-                            if (Engine.SameFolder(options.Folder, folder))
-                                lastSaveFolder = destination;
+                            bool fallback = RememberDestination(folder, path);
                             if (!locked)
                                 savedToast.Show(deviceName, fallback ? SavedToast.State.SavedLocal : SavedToast.State.Saved,
                                                 current.SavedSeconds);
@@ -509,6 +577,8 @@ partial class Tray : Form
         style.Dispose();
         if (hot)
             UnregisterHotKey(Handle, saveKeyId);
+        if (photoHot)
+            UnregisterHotKey(Handle, photoKeyId);
         WTSUnRegisterSessionNotification(Handle);
         if (engine != null)
             engine.Stop(true);
@@ -534,6 +604,12 @@ partial class Tray : Form
                 Fail(ex.Message);
             }
         }
+        if (m.Msg == 0x312 && photoHot && m.WParam.ToInt32() == photoKeyId)
+        {
+            if (!editing)
+                TakePhoto();
+            return;
+        }
         if (m.Msg == 0x312 && m.WParam.ToInt32() == saveKeyId)
         {
             if (!editing)
@@ -549,8 +625,10 @@ partial class Tray : Form
         }
         if (m.Msg == 0x16 && m.WParam != IntPtr.Zero)
             Shutdown();
-        if (m.Msg == 0x10 && !busy)
+        if (m.Msg == 0x10)
         {
+            if (busy || pendingPhotos > 0)
+                return;
             Shutdown();
             Application.ExitThread();
             return;

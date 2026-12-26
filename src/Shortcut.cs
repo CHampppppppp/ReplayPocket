@@ -4,9 +4,9 @@ using System.Windows.Forms;
 
 partial class Tray
 {
-    int saveKeyId = 90;
-    bool editing;
-    MenuRow editKey;
+    int saveKeyId = 90, photoKeyId = 92;
+    bool editing, photoHot;
+    MenuRow editKey, editPhotoKey;
     static bool ValidKey(Keys keys)
     {
         var k = keys & Keys.KeyCode;
@@ -26,6 +26,13 @@ partial class Tray
             return ValidKey(keys) ? keys : (Keys)Preferences.DefaultShortcut;
         }
     }
+    Keys PhotoKeys
+    {
+        get {
+            var keys = (Keys)options.PhotoShortcut;
+            return ValidKey(keys) ? keys : (Keys)Preferences.DefaultPhotoShortcut;
+        }
+    }
     static string FormatKeys(Keys keys)
     {
         Keys key = keys & Keys.KeyCode;
@@ -33,7 +40,7 @@ partial class Tray
         return ((keys & Keys.Control) != 0 ? "Ctrl + " : "") + ((keys & Keys.Alt) != 0 ? "Alt + " : "") +
                ((keys & Keys.Shift) != 0 ? "Shift + " : "") + label;
     }
-    bool RegisterSaveKey(int id, Keys keys)
+    bool RegisterKey(int id, Keys keys)
     {
         uint flags = 0x4000; // MOD_NOREPEAT
         if ((keys & Keys.Alt) != 0)
@@ -52,41 +59,93 @@ partial class Tray
         save.ShortcutKeyDisplayString = hot ? key : Ui.Text.ShortcutBusy;
         editKey.Hint = key;
         editKey.AccessibleName = Ui.Text.Shortcut + " " + key;
+        string photoKey = FormatKeys(PhotoKeys);
+        photo.Enabled = options.PhotosEnabled;
+        photo.ShortcutKeyDisplayString = !options.PhotosEnabled ? Ui.Text.Off
+                                        : photoHot ? photoKey : Ui.Text.ShortcutBusy;
+        editPhotoKey.Hint = photoKey;
+        editPhotoKey.AccessibleName = Ui.Text.PhotoShortcut + " " + photoKey;
     }
-    string Bind(Keys keys)
+    bool TryRegisterPhotoKey()
+    {
+        return options.PhotosEnabled && PhotoKeys != SaveKeys && RegisterKey(photoKeyId, PhotoKeys);
+    }
+
+    void TogglePhotos()
+    {
+        Change(p => p.PhotosEnabled = !p.PhotosEnabled, false);
+        if (!options.PhotosEnabled)
+        {
+            if (photoHot)
+                UnregisterHotKey(Handle, photoKeyId);
+            photoHot = false;
+        }
+        else
+        {
+            photoHot = TryRegisterPhotoKey();
+            if (!photoHot)
+                Notify(Ui.Text.ShortcutStatus(FormatKeys(PhotoKeys), false), Ui.Text.PhotoSettings, true);
+        }
+        KeyLabels();
+        enablePhotos.Checked = options.PhotosEnabled;
+    }
+
+    string Bind(Keys keys, bool isPhoto)
     {
         if (!ValidKey(keys))
             return Ui.Text.InvalidShortcut;
-        if (hot && keys == SaveKeys)
+        bool registered = isPhoto ? photoHot : hot;
+        if (registered && keys == (isPhoto ? PhotoKeys : SaveKeys))
             return null;
+        if ((isPhoto || options.PhotosEnabled) && keys == (isPhoto ? SaveKeys : PhotoKeys))
+            return Ui.Text.Conflict;
         // Register the replacement first. Neither a conflict nor a failed settings write
         // should leave the current recording without its original shortcut.
-        int next = saveKeyId == 90 ? 91 : 90;
-        if (!RegisterSaveKey(next, keys))
+        int previous = isPhoto ? photoKeyId : saveKeyId;
+        int next = previous ^ 1; // Alternate between 90/91 for replays and 92/93 for screenshots.
+        bool register = !isPhoto || options.PhotosEnabled;
+        if (register && !RegisterKey(next, keys))
             return Ui.Text.Conflict;
         try
         {
-            Change(p => p.Shortcut = (int)keys, false);
+            Change(p =>
+            {
+                if (isPhoto)
+                    p.PhotoShortcut = (int)keys;
+                else
+                    p.Shortcut = (int)keys;
+            }, false);
         }
         catch (Exception ex)
         {
-            UnregisterHotKey(Handle, next);
+            if (register)
+                UnregisterHotKey(Handle, next);
             Engine.Log(ex.Message);
             return Ui.Text.ShortcutFailed;
         }
-        if (hot)
-            UnregisterHotKey(Handle, saveKeyId);
-        saveKeyId = next;
-        hot = true;
+        if (registered)
+            UnregisterHotKey(Handle, previous);
+        if (isPhoto)
+        {
+            photoKeyId = next;
+            photoHot = register;
+        }
+        else
+        {
+            saveKeyId = next;
+            hot = true;
+        }
         KeyLabels();
         return null;
     }
-    void EditShortcut()
+    void EditShortcut(bool isPhoto)
     {
         editing = true;
         try
         {
-            using (var editor = new ShortcutForm(SaveKeys, Bind, style)) editor.ShowDialog();
+            using (var editor = new ShortcutForm(isPhoto ? PhotoKeys : SaveKeys, isPhoto,
+                                                  keys => Bind(keys, isPhoto), style))
+                editor.ShowDialog();
         }
         finally
         {
@@ -101,11 +160,11 @@ partial class Tray
         readonly Func<Keys, string> bind;
         readonly Button confirm;
         readonly string hint = Ui.Text.ShortcutHelp;
-        public ShortcutForm(Keys initial, Func<Keys, string> apply, MenuStyle style)
+        public ShortcutForm(Keys initial, bool isPhoto, Func<Keys, string> apply, MenuStyle style)
         {
             candidate = initial;
             bind = apply;
-            Text = Ui.Text.Shortcut;
+            Text = isPhoto ? Ui.Text.PhotoShortcut : Ui.Text.Shortcut;
             HandleCreated += (s, e) => style.WindowChrome(this);
             ShowInTaskbar = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -134,7 +193,8 @@ partial class Tray
             var restore = ActionButton(Ui.Text.Restore, dark);
             var cancel = ActionButton(Ui.Text.Cancel, dark);
             confirm = ActionButton(Ui.Text.Save, dark);
-            restore.Click += (s, e) => SetKeys((Keys)Preferences.DefaultShortcut);
+            restore.Click += (s, e) => SetKeys((Keys)(isPhoto ? Preferences.DefaultPhotoShortcut
+                                                               : Preferences.DefaultShortcut));
             cancel.Click += (s, e) => Close();
             confirm.Click += (s, e) =>
             {

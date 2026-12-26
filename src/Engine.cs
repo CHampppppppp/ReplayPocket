@@ -346,6 +346,23 @@ sealed class Engine
         return string.Equals(a.TrimEnd('\\', '/'), b.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
     }
 
+    public static string SaveWithFallback(string folder, string fallback, Func<string, string> write)
+    {
+        try
+        {
+            return write(folder);
+        }
+        catch (Exception ex)
+        {
+            if (SameFolder(folder, fallback) ||
+                !(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                  ex is NotSupportedException || ex is System.Security.SecurityException))
+                throw;
+            Log("save failed in " + folder + ": " + ex.Message + " Retrying in " + fallback);
+            return write(fallback);
+        }
+    }
+
     public string Save(string folder, string name, int seconds, string fallback)
     {
         bool saved = false;
@@ -359,20 +376,7 @@ sealed class Engine
                 throw new Exception(Ui.Text.NoSegments);
 
             // Pin one snapshot across both attempts, even if capture advances or restarts.
-            string path;
-            try
-            {
-                path = Export(folder, name, list);
-            }
-            catch (Exception ex)
-            {
-                if (SameFolder(folder, fallback) ||
-                    !(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
-                      ex is NotSupportedException || ex is System.Security.SecurityException))
-                    throw;
-                Log("save failed in " + folder + ": " + ex.Message + " Retrying in " + fallback);
-                path = Export(fallback, name, list);
-            }
+            string path = SaveWithFallback(folder, fallback, target => Export(target, name, list));
             saved = true;
             SavedSeconds = list.Length * ReplayWindow.SegmentSeconds;
             return path;

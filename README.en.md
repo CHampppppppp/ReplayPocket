@@ -22,6 +22,11 @@ Requires Windows 10 or later (x64). The installer, app, and uninstaller use Simp
 
 1. Run `ReplayPocket-Setup.exe`, choose whether to start ReplayPocket when you sign in, and click **Install and launch**. If you're upgrading, save any replays you want to keep and exit the old version from the system tray first.
 2. When the tray icon turns green, press **Alt + F10** to save a replay. By default, clips go to **Videos → ReplayPocket**.
+3. Press **F9** or choose **Take screenshot** from the tray menu to save a PNG. Screenshots use the same folder and local fallback as replays. Taking a screenshot leaves the replay buffer intact.
+
+Right-click the tray icon and open **Screenshot settings**. The shortcut is global and enabled by default, including on the desktop. Turn off **Enable screenshots** to release the key. To change it, select **Screenshot shortcut**, press a new key and hit Enter.
+
+Screenshots use the display selected in **Video settings → Display**. **Match replay** uses the video resolution by default. Choose **Highest · Native** to capture the full current display resolution even when recording at 720p. Neither mode changes video quality.
 
 Consecutive clips only include footage recorded since the last successful save. With a 5-minute limit, save a full clip and press the shortcut again 3 minutes later. The second clip contains just those 3 minutes. Wait longer than 5 minutes and you get the most recent 5 minutes. ReplayPocket waits for the current segment to finish, so clip boundaries fall roughly every 2 seconds.
 
@@ -42,7 +47,7 @@ get-ffmpeg.cmd
 build.cmd
 ```
 
-`build.cmd test` checks language selection, preferences, display selection, audio clock drift, mixing, blocked writes, segment rotation, and low disk space. It then uses synthetic 1440p60 footage to test encoder recovery, consecutive saves without overlap, save fallback, recovery of the preferred folder, and decoding.
+`build.cmd test` checks language selection, preferences, display selection, PNG resolution and pixels, screenshot fallback, audio clock drift, mixing, blocked writes, segment rotation, and low disk space. It then uses synthetic 1440p60 footage to test encoder recovery, consecutive saves without overlap, save fallback, recovery of the preferred folder, and decoding.
 
 To build the installer, add [NSIS 3](https://nsis.sourceforge.io/) (tested with 3.13) to your PATH or set `MAKENSIS` to the full path of `makensis.exe`. Run `package.cmd` after the build. The installer is written to `dist\ReplayPocket-Setup.exe`. See [setup](setup) for the installer source.
 

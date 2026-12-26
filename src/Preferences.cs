@@ -4,7 +4,9 @@ using System.Xml.Serialization;
 public sealed class Preferences
 {
     public const int DefaultShortcut = (int)(System.Windows.Forms.Keys.Alt | System.Windows.Forms.Keys.F10);
-    public int Shortcut = DefaultShortcut;
+    public const int DefaultPhotoShortcut = (int)System.Windows.Forms.Keys.F9;
+    public int Shortcut = DefaultShortcut, PhotoShortcut = DefaultPhotoShortcut;
+    public bool PhotosEnabled = true, NativePhotos;
     public const int DefaultMinutes = 5, MinMinutes = 1, MaxMinutes = 30;
     int replayMinutes = DefaultMinutes;
     public int ReplayMinutes

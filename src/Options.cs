@@ -236,6 +236,29 @@ partial class Tray
         RefreshLength();
     }
 
+    MenuRow photoMenu, enablePhotos, matchReplay, nativePhoto;
+    void RefreshPhotoOptions()
+    {
+        enablePhotos.Checked = options.PhotosEnabled;
+        photoMenu.ToolTipText = Ui.Text.PhotoHint;
+        string follow = Ui.Text.PhotoFollow, native = Ui.Text.PhotoNative;
+        try
+        {
+            var display = Display.Select(Display.All(), options.ScreenId);
+            var video = display.WithLimits(options);
+            follow = Ui.Text.WithValue(follow, video.VideoWidth + " × " + video.VideoHeight);
+            native = Ui.Text.WithValue(native, display.Width + " × " + display.Height);
+        }
+        catch (Exception)
+        {
+            photoMenu.ToolTipText = Ui.Text.Reconnect;
+        }
+        matchReplay.Text = follow;
+        nativePhoto.Text = native;
+        nativePhoto.Checked = options.NativePhotos;
+        matchReplay.Checked = !options.NativePhotos;
+    }
+
     void AddOptions()
     {
         videoMenu = Add(Ui.Text.Video, symbol: Symbol.Screen);
@@ -261,6 +284,15 @@ partial class Tray
         replayLength.DropDownOpening += (s, e) => RefreshLength();
         RefreshLength();
         videoMenu.DropDownOpening += (s, e) => RefreshVideo();
+
+        photoMenu = Add(Ui.Text.PhotoSettings, symbol: Symbol.PhotoSettings);
+        enablePhotos = Add(Ui.Text.EnablePhotos, TogglePhotos, photoMenu, Symbol.Toggle);
+        enablePhotos.Checked = options.PhotosEnabled;
+        editPhotoKey = Add(Ui.Text.PhotoShortcut + "…", () => EditShortcut(true), photoMenu);
+        photoMenu.DropDownItems.Add(new ToolStripSeparator());
+        matchReplay = Add(Ui.Text.PhotoFollow, () => Change(p => p.NativePhotos = false, false), photoMenu);
+        nativePhoto = Add(Ui.Text.PhotoNative, () => Change(p => p.NativePhotos = true, false), photoMenu);
+        photoMenu.DropDownOpening += (s, e) => RefreshPhotoOptions();
 
         audioMenu = Add(Ui.Text.Audio, symbol: Symbol.Audio);
         sound = Add(Ui.Text.Sound, () => Change(p => p.Playback = !p.Playback, true), audioMenu, Symbol.Toggle);
