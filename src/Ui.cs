@@ -117,6 +117,19 @@ sealed class Ui
     public string ShortcutBusy { get { return Chinese ? "快捷键被占用" : "Key in use"; } }
     public string Shortcut { get { return Chinese ? "保存快捷键" : "Save shortcut"; } }
     public string EditShortcut { get { return Chinese ? "保存快捷键…" : "Save shortcut…"; } }
+    public string PhotoKeyHelp
+    {
+        get { return Chinese ? "直接按键，或在下方组合。回车保存。" : "Press a shortcut or choose below. Enter saves."; }
+    }
+    public string GlobalKeyWarning
+    {
+        get { return Chinese ? "全局快捷键会占用这个按键，可能影响其他应用。" : "This global key may override normal typing or app shortcuts."; }
+    }
+    public string InvalidPhotoKey
+    {
+        get { return Chinese ? "此按键不可用，请换一个按键或组合。" : "Unavailable key. Choose another key or combination."; }
+    }
+    public string MainKey { get { return Chinese ? "主键" : "Main key"; } }
     public string InvalidShortcut { get { return Chinese ? "请使用组合键或 F1 至 F11" : "Use a key combination or F1–F11."; } }
     public string Conflict { get { return Chinese ? "已被占用，请换一个组合键" : "Already in use. Try another shortcut."; } }
     public string ShortcutFailed { get { return Chinese ? "保存失败，已保留原快捷键" : "Save failed. Your old shortcut still works."; } }
@@ -160,9 +173,10 @@ sealed class Ui
 
     public string DisplayPrefix { get { return Chinese ? "显示器 " : "Display "; } }
     public string PrimarySuffix { get { return Chinese ? "（主屏）" : " (primary)"; } }
+    public string FallbackScreen { get { return Chinese ? "备用屏幕" : "Fallback display"; } }
     public string Reconnect
     {
-        get { return Chinese ? "所选屏幕已断开，请连接或重新选择录制屏幕" : "Reconnect the selected display or choose another one."; }
+        get { return Chinese ? "没有可用屏幕，连接后将自动恢复录制" : "Recording will resume when a display is available."; }
     }
 
     public string WriteFailed { get { return Chinese ? "音频写入失败" : "Could not write audio"; } }

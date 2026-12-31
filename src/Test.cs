@@ -3,6 +3,7 @@ using System.Linq;
 using System.IO;
 using System.Drawing;
 using System.Threading;
+using Keys = System.Windows.Forms.Keys;
 
 class Test
 {
@@ -31,6 +32,26 @@ class Test
                   !en.Any(c => c >= 0x4e00 && c <= 0x9fff), "translation: " + property.Name);
         }
     }
+    static void CheckPhotoKeys()
+    {
+        foreach (var key in new[] { Keys.G, Keys.D3, Keys.NumPad7, Keys.F9, Keys.F15, Keys.OemPeriod, Keys.End,
+                                    Keys.Space, Keys.Enter, Keys.Left, Keys.OemOpenBrackets, Keys.PrintScreen })
+        {
+            foreach (var modifiers in new[] { Keys.None, Keys.Shift, Keys.Alt | Keys.Shift, Keys.Control | Keys.Alt,
+                                              Hotkey.Win | Keys.Control, Hotkey.Modifiers })
+                Check(Hotkey.Valid(modifiers | key, true), "valid screenshot key " + key);
+        }
+        foreach (var key in new[] { Keys.None, Keys.Control, Keys.Menu, Keys.ShiftKey, Keys.LWin, Keys.RControlKey,
+                                    Keys.Alt | Keys.F4, Keys.F12, Keys.LButton, (Keys)0xffff, (Keys)(-1) })
+            Check(!Hotkey.Valid(key, true), "invalid screenshot key " + key);
+        Check(Hotkey.Flags(Hotkey.Modifiers | Keys.G) == 0x400f && Hotkey.Flags(Keys.Shift | Keys.Left) == 0x4004 &&
+              Hotkey.Flags(Keys.F9) == 0x4000, "Win32 hotkey modifiers");
+        Check(Hotkey.Format(Keys.Control | Keys.Shift | Keys.OemPeriod) == "Ctrl + Shift + ." &&
+              Hotkey.Format(Hotkey.Win | Keys.D3) == "Win + 3", "hotkey labels");
+        Check(Hotkey.Valid((Keys)Preferences.DefaultShortcut, false) && !Hotkey.Valid(Keys.G, false),
+              "replay shortcut rules unchanged");
+    }
+
     static void CheckOptions(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -58,7 +79,7 @@ class Test
         p.Microphone = true;
         p.Playback = false;
         p.ReplayMinutes = 17;
-        p.PhotoShortcut = (int)System.Windows.Forms.Keys.F7;
+        p.PhotoShortcut = (int)(Hotkey.Win | Keys.Control | Keys.Shift | Keys.OemPeriod);
         p.PhotosEnabled = false;
         p.NativePhotos = true;
         p.Save(folder);
@@ -136,16 +157,29 @@ class Test
         Check(Display.Select(screens, "") == a && Display.Select(screens, p.ScreenId) == b, "screen selection");
         Check(a.Filter.Contains("output_idx=1") && b.DeviceArgs.Contains("screen:1") && b.Filter.Contains("hwdownload"),
               "DXGI routing");
+        var c = new Display { Id = "monitor-c", Adapter = 2, Output = 0 };
+        var d = new Display { Id = "monitor-d", Adapter = 3, Output = 0 };
+        Check(Display.Select(new[] { d, c, a }, p.ScreenId) == a, "preferred missing, use primary");
+        Check(Display.Select(new[] { d, c }, p.ScreenId) == c, "primary missing, use next attached output");
+        Check(Display.Select(new[] { d }, p.ScreenId) == d && Display.Select(new[] { d }, "") == d,
+              "last remaining display");
+        Check(Display.Select(new[] { c, a, d, b }, p.ScreenId) == b && p.ScreenId == "monitor-b",
+              "reconnect without changing the saved selection");
+        Check(Display.Select(new[] { a, b }, "MONITOR-B") == b, "case-insensitive monitor path");
+        var profile = a.WithLimits(defaults);
+        Check(profile.SameCapture(a.WithLimits(defaults)) && !profile.SameCapture(b.WithLimits(defaults)) &&
+              !fast.WithLimits(defaults).SameCapture(low), "switch only for a changed source or capture format");
         bool missing = false;
         try
         {
-            Display.Select(new[] { a }, p.ScreenId);
+            Display.Select(new Display[0], p.ScreenId);
         }
-        catch
+        catch (InvalidOperationException ex)
         {
-            missing = true;
+            missing = ex.Message == Ui.Text.Reconnect;
         }
-        Check(missing, "missing screen fallback");
+        Check(missing, "no screen available");
+        Console.WriteLine("Display fallback, last output, reconnect and empty desktop passed");
         var mix = new Mix();
         float[] stereo = new float[960];
         for (int i = 0; i < 480; i++)
@@ -517,6 +551,7 @@ class Test
     {
         string folder = Path.GetFullPath(a[0]);
         CheckLanguages();
+        CheckPhotoKeys();
         CheckOptions(folder);
         CheckPhotos(folder);
         CheckWindow(folder);

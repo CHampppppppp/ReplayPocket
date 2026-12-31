@@ -22,6 +22,8 @@ partial class Tray
         options = next;
         sound.Checked = options.Playback;
         mic.Checked = options.Microphone;
+        nativePhoto.Checked = options.NativePhotos;
+        matchReplay.Checked = !options.NativePhotos;
         if (restart)
             Reset();
     }
@@ -54,7 +56,7 @@ partial class Tray
     void Option(ToolStripMenuItem parent, string title, bool check, Action click)
     {
         var item = new MenuRow(style, title.Replace("&", "&&"),
-                               click == null ? Symbol.Detail : Symbol.None) { Checked = check };
+                               click == null ? Symbol.Detail : Symbol.None) { Checked = check, KeepOpen = true };
         if (click == null)
             item.Enabled = false;
         else
@@ -63,6 +65,10 @@ partial class Tray
                 try
                 {
                     click();
+                    // These submenus contain mutually exclusive choices. Update in
+                    // place so the clicked row keeps its mouse and keyboard focus.
+                    foreach (MenuRow sibling in parent.DropDownItems)
+                        sibling.Checked = sibling == item;
                 }
                 catch (Exception ex)
                 {
@@ -78,7 +84,8 @@ partial class Tray
         string key = input ? options.InputId : options.OutputId;
         Action<string> select = id =>
         {
-            if (id != key)
+            if (id != (input ? options.InputId : options.OutputId))
+            {
                 Change(
                     p =>
                     {
@@ -88,6 +95,8 @@ partial class Tray
                             p.OutputId = id;
                     },
                     input ? options.Microphone : options.Playback);
+                RefreshAudioHints();
+            }
         };
         Option(parent, Ui.Text.SystemDefault, string.IsNullOrEmpty(key), () => select(""));
         try
@@ -124,6 +133,7 @@ partial class Tray
                        (profile.VideoWidth != selectedScreen.VideoWidth ||
                         profile.VideoHeight != selectedScreen.VideoHeight || profile.Rate != selectedScreen.Rate);
         Change(apply, changed);
+        RefreshVideoHints(menuDisplay);
     }
     void FillLimits(Display active)
     {
@@ -155,68 +165,84 @@ partial class Tray
         foreach (int fps in Display.FrameRates.Where(v => v < standard))
             Option(frameRates, fps + " FPS", current == fps, () => SetLimit(false, fps));
     }
+    Display menuDisplay;
+    void SelectScreen(string id, Display display)
+    {
+        if (options.ScreenId == id)
+            return;
+        Change(p => p.ScreenId = id, true);
+        RefreshVideoHints(display);
+        FillLimits(display);
+    }
+
     void RefreshVideo()
     {
         Display active = null;
         ClearItems(screens);
-        Option(screens, Ui.Text.FollowPrimary, string.IsNullOrEmpty(options.ScreenId),
-               () =>
-               {
-                   if (options.ScreenId != "")
-                       Change(p => p.ScreenId = "", true);
-               });
+        Display primary = null;
+        Option(screens, Ui.Text.FollowPrimary, string.IsNullOrEmpty(options.ScreenId), () => SelectScreen("", primary));
         try
         {
             var displays = Display.All();
-            active = displays.FirstOrDefault(d => string.IsNullOrEmpty(options.ScreenId) ? d.Primary
-                                                                                         : d.Id == options.ScreenId);
+            if (displays.Count > 0)
+            {
+                primary = Display.Select(displays, "");
+                active = Display.Select(displays, options.ScreenId);
+            }
             foreach (var d in displays)
-                Option(screens, d.Label, d.Id == options.ScreenId,
-                       () =>
-                       {
-                           if (options.ScreenId != d.Id)
-                               Change(p => p.ScreenId = d.Id, true);
-                       });
-            if (!string.IsNullOrEmpty(options.ScreenId) && !displays.Any(d => d.Id == options.ScreenId))
+                Option(screens, d.Label, !string.IsNullOrEmpty(options.ScreenId) && d.Preferred(options.ScreenId),
+                       () => SelectScreen(d.Id, d));
+            if (!string.IsNullOrEmpty(options.ScreenId) && (active == null || !active.Preferred(options.ScreenId)))
                 Option(screens, Ui.Text.ScreenDisconnected, true, null);
+            if (active != null && !active.Preferred(options.ScreenId))
+                Option(screens, Ui.Text.WithValue(Ui.Text.FallbackScreen, active.Label), false, null);
         }
         catch (Exception)
         {
             Option(screens, Ui.Text.ScreenError, false, null);
         }
-        screens.Hint = string.IsNullOrEmpty(options.ScreenId) ? Ui.Text.Primary : active == null ? Ui.Text.Disconnected : Ui.Text.Selected;
+        RefreshVideoHints(active);
+        FillLimits(active);
+    }
+    void RefreshVideoHints(Display active)
+    {
+        menuDisplay = active;
+        screens.Hint = active == null ? Ui.Text.Disconnected : !active.Preferred(options.ScreenId) ? Ui.Text.FallbackScreen
+                       : string.IsNullOrEmpty(options.ScreenId) ? Ui.Text.Primary : Ui.Text.Selected;
         resolutions.Hint = active == null || options.ResolutionLimit == 0 ||
                                    Math.Min(active.Width, active.Height) < options.ResolutionLimit
                                ? Ui.Text.Native
                                : options.ResolutionLimit + "p";
         frameRates.Hint = active == null ? Ui.Text.Default : active.WithLimits(options).FpsText + " FPS";
-        FillLimits(active);
+    }
+
+    void RefreshAudioHints()
+    {
+        outputDevices.Hint = string.IsNullOrEmpty(options.OutputId) ? Ui.Text.SystemDefault : Ui.Text.Selected;
+        inputDevices.Hint = string.IsNullOrEmpty(options.InputId) ? Ui.Text.SystemDefault : Ui.Text.Selected;
     }
 
     void RefreshAudio()
     {
-        outputDevices.Hint = string.IsNullOrEmpty(options.OutputId) ? Ui.Text.SystemDefault : Ui.Text.Selected;
-        inputDevices.Hint = string.IsNullOrEmpty(options.InputId) ? Ui.Text.SystemDefault : Ui.Text.Selected;
+        RefreshAudioHints();
         FillAudio(outputDevices, false);
         FillAudio(inputDevices, true);
     }
 
+    MenuRow locationPath, restoreLocation;
     void RefreshLocation()
     {
-        ClearItems(location);
         string folder = options.Folder;
-        string label =
-            folder.Length > 42 ? folder.Substring(0, 12) + "…" + folder.Substring(folder.Length - 28) : folder;
-        Option(location, label, false, null);
-        location.DropDownItems[0].ToolTipText = folder;
-        Option(location, Ui.Text.ChangeLocation, false, PickFolder);
-        Option(location, Ui.Text.Restore, false,
-               () =>
-               {
-                   Preferences.VerifyFolder(Engine.DefaultVideos);
-                   Change(p => p.DirectoryPath = "", false);
-               });
-        location.DropDownItems[2].Enabled = !string.IsNullOrEmpty(options.DirectoryPath);
+        string label = folder.Length > 42 ? folder.Substring(0, 12) + "…" + folder.Substring(folder.Length - 28) : folder;
+        locationPath.Text = label.Replace("&", "&&");
+        locationPath.ToolTipText = folder;
+        restoreLocation.Enabled = !string.IsNullOrEmpty(options.DirectoryPath);
+    }
+    void RestoreLocation()
+    {
+        Preferences.VerifyFolder(Engine.DefaultVideos);
+        Change(p => p.DirectoryPath = "", false);
+        RefreshLocation();
     }
     void RefreshLength()
     {
@@ -275,12 +301,13 @@ partial class Tray
             }
             catch (Exception ex)
             {
+                RefreshLength();
                 Notify(Ui.Text.Unchanged, ex.Message, true);
             }
         };
         replayLength.DropDownItems.Add(durationSlider);
         replayLength.DropDown.MinimumSize = new System.Drawing.Size(style.Px(280), 0);
-        Add(Ui.Text.Restore, () => SetLength(Preferences.DefaultMinutes), replayLength);
+        Add(Ui.Text.Restore, () => SetLength(Preferences.DefaultMinutes), replayLength, keepOpen: true);
         replayLength.DropDownOpening += (s, e) => RefreshLength();
         RefreshLength();
         videoMenu.DropDownOpening += (s, e) => RefreshVideo();
@@ -290,8 +317,8 @@ partial class Tray
         enablePhotos.Checked = options.PhotosEnabled;
         editPhotoKey = Add(Ui.Text.PhotoShortcut + "…", () => EditShortcut(true), photoMenu);
         photoMenu.DropDownItems.Add(new ToolStripSeparator());
-        matchReplay = Add(Ui.Text.PhotoFollow, () => Change(p => p.NativePhotos = false, false), photoMenu);
-        nativePhoto = Add(Ui.Text.PhotoNative, () => Change(p => p.NativePhotos = true, false), photoMenu);
+        matchReplay = Add(Ui.Text.PhotoFollow, () => Change(p => p.NativePhotos = false, false), photoMenu, keepOpen: true);
+        nativePhoto = Add(Ui.Text.PhotoNative, () => Change(p => p.NativePhotos = true, false), photoMenu, keepOpen: true);
         photoMenu.DropDownOpening += (s, e) => RefreshPhotoOptions();
 
         audioMenu = Add(Ui.Text.Audio, symbol: Symbol.Audio);
@@ -306,6 +333,10 @@ partial class Tray
         audioMenu.DropDownOpening += (s, e) => RefreshAudio();
 
         location = Add(Ui.Text.Location, symbol: Symbol.Drive);
+        locationPath = Add("", null, location, Symbol.Detail);
+        locationPath.Enabled = false;
+        Add(Ui.Text.ChangeLocation, PickFolder, location);
+        restoreLocation = Add(Ui.Text.Restore, RestoreLocation, location, keepOpen: true);
         RefreshLocation();
         location.DropDownOpening += (s, e) => RefreshLocation();
     }

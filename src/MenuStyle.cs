@@ -32,12 +32,51 @@ enum Indicator
     Locked
 }
 
+// The framework dismisses the whole menu chain in OnItemClicked, before the
+// individual row's Click handler runs. Keep normal dismissal for commands,
+// outside clicks and Escape. Settings still receive the native Click event.
+sealed class TrayMenu : ContextMenuStrip
+{
+    protected override void OnItemClicked(ToolStripItemClickedEventArgs e)
+    {
+        if (!MenuRow.StaysOpen(e.ClickedItem))
+            base.OnItemClicked(e);
+    }
+}
+
+sealed class TraySubmenu : ToolStripDropDownMenu
+{
+    protected override void OnItemClicked(ToolStripItemClickedEventArgs e)
+    {
+        if (!MenuRow.StaysOpen(e.ClickedItem))
+            base.OnItemClicked(e);
+    }
+}
+
 // Keep WinForms' existing keyboard handling, accessibility tree, and submenu positioning.
 class MenuRow : ToolStripMenuItem
 {
     readonly MenuStyle style;
     public Symbol Symbol;
-    public string Hint;
+    public bool KeepOpen;
+    public static bool StaysOpen(ToolStripItem item)
+    {
+        var row = item as MenuRow;
+        return row != null && row.KeepOpen;
+    }
+
+    string hint;
+    public string Hint
+    {
+        get { return hint; }
+        set
+        {
+            if (hint == value)
+                return;
+            hint = value;
+            Invalidate();
+        }
+    }
     public MenuRow(MenuStyle style, string title, Symbol symbol) : base(title)
     {
         this.style = style;
@@ -47,7 +86,7 @@ class MenuRow : ToolStripMenuItem
 
     protected override ToolStripDropDown CreateDefaultDropDown()
     {
-        var popup = base.CreateDefaultDropDown();
+        var popup = new TraySubmenu();
         if (style != null)
             style.Configure(popup);
         return popup;
@@ -84,6 +123,7 @@ sealed class DurationSlider : MenuRow
     {
         this.style = style;
         Padding = new Padding(0, style.Px(23), 0, style.Px(23));
+        KeepOpen = true;
         AccessibleRole = AccessibleRole.Slider;
         AccessibleDescription = Ui.Text.SliderHelp;
     }

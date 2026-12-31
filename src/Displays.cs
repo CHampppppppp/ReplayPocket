@@ -275,11 +275,26 @@ sealed class Display
         }
         return result;
     }
+    public bool Preferred(string id)
+    {
+        return string.IsNullOrEmpty(id) ? Primary : string.Equals(Id, id, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public bool SameCapture(Display other)
+    {
+        return other != null && Id == other.Id && MonitorHandle == other.MonitorHandle &&
+               Adapter == other.Adapter && Output == other.Output && Width == other.Width &&
+               Height == other.Height && Rate == other.Rate && VideoWidth == other.VideoWidth &&
+               VideoHeight == other.VideoHeight;
+    }
+
     public static Display Select(IEnumerable<Display> screens, string id)
     {
-        var screen = screens.FirstOrDefault(d => string.IsNullOrEmpty(id) ? d.Primary : d.Id == id);
+        // All() only includes attached desktop outputs. Never overwrite the user's choice.
+        var screen = screens.OrderByDescending(d => d.Preferred(id)).ThenByDescending(d => d.Primary)
+                            .ThenBy(d => d.Adapter).ThenBy(d => d.Output).FirstOrDefault();
         if (screen == null)
-            throw new Exception(Ui.Text.Reconnect);
+            throw new InvalidOperationException(Ui.Text.Reconnect);
         return screen;
     }
 }

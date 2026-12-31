@@ -29,7 +29,7 @@ partial class Tray : Form
     readonly System.Windows.Forms.Timer flash = new System.Windows.Forms.Timer { Interval = 1700 };
     readonly SavedToast savedToast = new SavedToast();
     readonly NotifyIcon tray = new NotifyIcon();
-    readonly ContextMenuStrip menu = new ContextMenuStrip();
+    readonly TrayMenu menu = new TrayMenu();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly MenuStyle style = new MenuStyle();
     Engine engine;
@@ -40,7 +40,8 @@ partial class Tray : Form
     string lastStatus = "";
     string summaryText, noticeText, noticeDetail, videoFormat;
     int height, width;
-    DateTime retry;
+    DateTime retry, nextDisplayCheck;
+    bool noDisplays;
     // Render at the size the shell requests. No icon allocation on the timer's normal path.
     internal static Bitmap Mark(int size, Color color, Indicator state)
     {
@@ -129,9 +130,10 @@ partial class Tray : Form
             }
         }
     }
-    MenuRow Add(string title, Action action = null, ToolStripMenuItem parent = null, Symbol symbol = Symbol.None)
+    MenuRow Add(string title, Action action = null, ToolStripMenuItem parent = null, Symbol symbol = Symbol.None,
+                bool keepOpen = false)
     {
-        var item = new MenuRow(style, title, symbol);
+        var item = new MenuRow(style, title, symbol) { KeepOpen = keepOpen || symbol == Symbol.Toggle };
         if (action != null)
             item.Click += (s, e) =>
             {
@@ -241,6 +243,7 @@ partial class Tray : Form
                                       startup.Checked = Auto;
                                   });
         startup.Symbol = Symbol.Startup;
+        startup.KeepOpen = true;
         startup.Checked = Auto;
         startup.ToolTipText = Ui.Text.StartupTip;
         Add(Ui.Text.Exit,
@@ -302,10 +305,10 @@ partial class Tray : Form
         State(Ui.Text.Starting, Indicator.Waiting);
         tray.Visible = true;
         if (!hot)
-            Notify(Ui.Text.ShortcutStatus(FormatKeys(SaveKeys), false), Ui.Text.DoubleClick, true);
+            Notify(Ui.Text.ShortcutStatus(Hotkey.Format(SaveKeys), false), Ui.Text.DoubleClick, true);
         if (options.PhotosEnabled && !photoHot)
-            Notify(Ui.Text.ShortcutStatus(FormatKeys(PhotoKeys), false), Ui.Text.PhotoSettings, true);
-        Engine.Log("tray started, " + FormatKeys(SaveKeys) + "=" + hot + " photo=" + FormatKeys(PhotoKeys) +
+            Notify(Ui.Text.ShortcutStatus(Hotkey.Format(PhotoKeys), false), Ui.Text.PhotoSettings, true);
+        Engine.Log("tray started, " + Hotkey.Format(SaveKeys) + "=" + hot + " photo=" + Hotkey.Format(PhotoKeys) +
                    "=" + (options.PhotosEnabled ? photoHot.ToString() : "off") + " audio=" + options.Playback +
                    " auto=" + Auto);
         timer.Interval = 1500;
@@ -339,9 +342,71 @@ partial class Tray : Form
         }
         failed = true;
         videoFormat = "";
-        retry = DateTime.UtcNow.AddSeconds(12);
+        retry = DateTime.UtcNow.AddSeconds(3);
         State(Ui.Text.Waiting, Indicator.Error);
     }
+    void CheckDisplay()
+    {
+        if (locked || closing)
+            return;
+        // WM_DISPLAYCHANGE can arrive before DXGI has settled. Recheck periodically
+        // in case that event was missed, including when the preferred display returns.
+        nextDisplayCheck = DateTime.UtcNow.AddSeconds(6);
+        if (engine == null)
+        {
+            retry = DateTime.MinValue;
+            Tick();
+            return;
+        }
+        try
+        {
+            var displays = Display.All();
+            if (displays.Count == 0)
+            {
+                // A mode switch may briefly report no outputs. Confirm before stopping.
+                nextDisplayCheck = DateTime.UtcNow.AddSeconds(2);
+                if (noDisplays)
+                    Fail(Ui.Text.Reconnect);
+                noDisplays = true;
+                return;
+            }
+            noDisplays = false;
+            var next = Display.Select(displays, options.ScreenId).WithLimits(options);
+            if (next.SameCapture(selectedScreen))
+                return;
+            StartCapture(next);
+        }
+        catch (Exception ex)
+        {
+            // An enumeration error alone should not tear down a working capture.
+            if (engine == null)
+                Fail(ex.Message);
+            nextDisplayCheck = DateTime.UtcNow.AddSeconds(2);
+        }
+    }
+
+    void StartCapture(Display screen)
+    {
+        if (engine != null)
+        {
+            engine.Stop();
+            engine = null;
+        }
+        selectedScreen = screen;
+        noDisplays = false;
+        nextDisplayCheck = DateTime.UtcNow.AddSeconds(6);
+        Engine.Log((screen.Preferred(options.ScreenId) ? "capture display " : "fallback display ") +
+                   screen.Label + " " + screen.Id);
+        width = screen.VideoWidth;
+        height = screen.VideoHeight;
+        videoFormat = screen.FormatText;
+        lastWarning = null;
+        lastCount = -1;
+        engine = new Engine(screen, options.Output, options.Input, options.ReplayMinutes);
+        last = 0;
+        State(Ui.Text.Recording, Indicator.Waiting);
+    }
+
     int lastCount = -1;
     void UpdateCaptureStatus()
     {
@@ -359,8 +424,9 @@ partial class Tray : Form
         string detail = warning ?? (options.Microphone ? Ui.Text.MicOn : Ui.Text.MicOff);
         int seconds = count * ReplayWindow.SegmentSeconds;
         string duration = seconds / 60 + ":" + (seconds % 60).ToString("00");
-        State(warning ?? Ui.Text.Buffering, current,
-              width + "×" + height + " · " + selectedScreen.FpsText + " FPS · " + detail + " · " + Ui.Text.Recorded(duration));
+        string prefix = selectedScreen.Preferred(options.ScreenId) ? "" : Ui.Text.FallbackScreen + " · ";
+        State(warning ?? Ui.Text.Buffering, current, prefix + width + "×" + height + " · " +
+              selectedScreen.FpsText + " FPS · " + detail + " · " + Ui.Text.Recorded(duration));
     }
     void Tick()
     {
@@ -370,13 +436,13 @@ partial class Tray : Form
         {
             hot = true;
             KeyLabels();
-            Notify(Ui.Text.ShortcutStatus(FormatKeys(SaveKeys), true), Ui.Text.SaveTip);
+            Notify(Ui.Text.ShortcutStatus(Hotkey.Format(SaveKeys), true), Ui.Text.SaveTip);
         }
         if (!photoHot && !locked && !editing && TryRegisterPhotoKey())
         {
             photoHot = true;
             KeyLabels();
-            Notify(Ui.Text.ShortcutStatus(FormatKeys(PhotoKeys), true), Ui.Text.PhotoHint);
+            Notify(Ui.Text.ShortcutStatus(Hotkey.Format(PhotoKeys), true), Ui.Text.PhotoHint);
         }
         if (locked)
         {
@@ -390,16 +456,15 @@ partial class Tray : Form
         {
             if (engine == null)
             {
-                selectedScreen = Display.Select(Display.All(), options.ScreenId).WithLimits(options);
-                width = selectedScreen.VideoWidth;
-                height = selectedScreen.VideoHeight;
-                videoFormat = selectedScreen.FormatText;
-                lastWarning = null;
-                lastCount = -1;
-                engine = new Engine(selectedScreen, options.Output, options.Input, options.ReplayMinutes);
-                last = 0;
-                State(Ui.Text.Recording, Indicator.Waiting);
+                StartCapture(Display.Select(Display.All(), options.ScreenId).WithLimits(options));
                 return;
+            }
+            if (now >= nextDisplayCheck)
+            {
+                var previous = engine;
+                CheckDisplay();
+                if (engine != previous)
+                    return;
             }
             if (engine.done)
             {
@@ -587,32 +652,21 @@ partial class Tray : Form
     {
         if (m.Msg == 0x1a || m.Msg == 0x31a)
             UpdateTheme();
-        if (m.Msg == 0x7e && timer.Enabled && !closing)
-        {
-            // Ignore mode switches that leave the selected output and encoded format unchanged.
-            try
-            {
-                var next = Display.Select(Display.All(), options.ScreenId).WithLimits(options);
-                if (engine == null || next.Id != selectedScreen.Id ||
-                    next.MonitorHandle != selectedScreen.MonitorHandle || next.Adapter != selectedScreen.Adapter ||
-                    next.Output != selectedScreen.Output || next.Width != selectedScreen.Width ||
-                    next.Height != selectedScreen.Height || next.Rate != selectedScreen.Rate)
-                    Reset();
-            }
-            catch (Exception ex)
-            {
-                Fail(ex.Message);
-            }
-        }
+        if (m.Msg == 0x7e && timer.Enabled && !closing && !locked)
+            CheckDisplay();
         if (m.Msg == 0x312 && photoHot && m.WParam.ToInt32() == photoKeyId)
         {
-            if (!editing)
+            if (editing)
+                shortcutEditor.Record(PhotoKeys);
+            else
                 TakePhoto();
             return;
         }
         if (m.Msg == 0x312 && m.WParam.ToInt32() == saveKeyId)
         {
-            if (!editing)
+            if (editing)
+                shortcutEditor.Record(SaveKeys);
+            else
                 Save();
             return;
         }
