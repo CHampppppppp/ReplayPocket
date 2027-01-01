@@ -7,7 +7,7 @@ partial class Tray
 {
     Preferences options = Preferences.Load(Engine.Root);
     MenuRow mic, screens, inputDevices, outputDevices, location;
-    MenuRow resolutions, frameRates, videoMenu, audioMenu, replayLength;
+    MenuRow resolutions, frameRates, quality, videoMenu, audioMenu, replayLength;
     DurationSlider durationSlider;
     Display selectedScreen;
     string lastWarning;
@@ -129,12 +129,28 @@ partial class Tray
         var next = options.Copy();
         apply(next);
         var profile = selectedScreen == null ? null : selectedScreen.WithLimits(next);
-        bool changed = profile != null &&
-                       (profile.VideoWidth != selectedScreen.VideoWidth ||
-                        profile.VideoHeight != selectedScreen.VideoHeight || profile.Rate != selectedScreen.Rate);
+        bool changed = profile != null && !profile.SameCapture(selectedScreen);
         Change(apply, changed);
         RefreshVideoHints(menuDisplay);
     }
+    void FillQuality(Display profile)
+    {
+        ClearItems(quality);
+        quality.Hint = Ui.Text.QualityName(options.Quality);
+        foreach (int level in new[] { Preferences.Standard, Preferences.High, Preferences.Ultra })
+        {
+            string title = Ui.Text.QualityName(level);
+            if (profile != null)
+                title = Ui.Text.WithValue(title, Ui.Text.RateLimit(profile.PeakMbps(level)));
+            Option(quality, title, level == options.Quality, () =>
+            {
+                if (options.Quality != level)
+                    Change(p => p.Quality = level, true);
+                quality.Hint = Ui.Text.QualityName(level);
+            });
+        }
+    }
+
     void FillLimits(Display active)
     {
         ClearItems(resolutions);
@@ -207,13 +223,18 @@ partial class Tray
     void RefreshVideoHints(Display active)
     {
         menuDisplay = active;
-        screens.Hint = active == null ? Ui.Text.Disconnected : !active.Preferred(options.ScreenId) ? Ui.Text.FallbackScreen
-                       : string.IsNullOrEmpty(options.ScreenId) ? Ui.Text.Primary : Ui.Text.Selected;
+        screens.Hint = active == null ? Ui.Text.Disconnected : active.NumberedName;
+        screens.ToolTipText = active == null ? Ui.Text.Disconnected
+                              : !active.Preferred(options.ScreenId) ? Ui.Text.WithValue(Ui.Text.FallbackScreen, active.Label)
+                              : active.Label;
+        screens.AccessibleName = screens.Text + " " + screens.Hint;
         resolutions.Hint = active == null || options.ResolutionLimit == 0 ||
                                    Math.Min(active.Width, active.Height) < options.ResolutionLimit
                                ? Ui.Text.Native
                                : options.ResolutionLimit + "p";
-        frameRates.Hint = active == null ? Ui.Text.Default : active.WithLimits(options).FpsText + " FPS";
+        var profile = active == null ? null : active.WithLimits(options);
+        frameRates.Hint = profile == null ? Ui.Text.Default : profile.FpsText + " FPS";
+        FillQuality(profile);
     }
 
     void RefreshAudioHints()
@@ -291,6 +312,7 @@ partial class Tray
         screens = Add(Ui.Text.Screen, null, videoMenu);
         resolutions = Add(Ui.Text.Resolution, null, videoMenu);
         frameRates = Add(Ui.Text.FrameRate, null, videoMenu);
+        quality = Add(Ui.Text.Quality, null, videoMenu);
         replayLength = Add(Ui.Text.Length, null, videoMenu, Symbol.Duration);
         durationSlider = new DurationSlider(style);
         durationSlider.Click += (s, e) =>

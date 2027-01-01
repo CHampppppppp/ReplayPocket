@@ -69,7 +69,14 @@ class Test
             legacy.ReplayMinutes = invalid;
             Check(legacy.ReplayMinutes == 5, "invalid duration");
         }
+        Check(defaults.Quality == Preferences.Standard && legacy.Quality == Preferences.Standard,
+              "preserve standard recording settings on upgrade");
+        legacy.Quality = -1;
+        Check(legacy.Quality == Preferences.Standard, "invalid quality");
+        legacy.Quality = 3;
+        Check(legacy.Quality == Preferences.Standard, "unknown quality");
         var p = defaults.Copy();
+        p.Quality = Preferences.Ultra;
         p.ScreenId = "monitor-b";
         p.InputId = "input-2";
         p.OutputId = "output-3";
@@ -85,6 +92,7 @@ class Test
         p.Save(folder);
         var read = Preferences.Load(folder);
         Check(read.ReplayMinutes == 17, "persist duration");
+        Check(read.Quality == Preferences.Ultra, "persist quality");
         Check(!read.PhotosEnabled && read.PhotoShortcut == p.PhotoShortcut && read.NativePhotos && read.Shortcut == p.Shortcut,
               "independent screenshot preferences");
         Check(read.Input == p.InputId && read.Output == null && read.ScreenId == p.ScreenId && read.Folder == p.Folder,
@@ -97,7 +105,8 @@ class Test
         Check(restored.Input == null && restored.Output == p.OutputId && restored.Folder == Engine.DefaultVideos,
               "restore");
         var a = new Display { Id = "monitor-a", Primary = true, Adapter = 0, Output = 1, Nvidia = true };
-        var b = new Display { Id = "monitor-b", Adapter = 1, Output = 0 };
+        var b = new Display { Id = "monitor-b", Adapter = 1, Output = 0, DeviceName = @"\\.\DISPLAY4" };
+        Check(b.NumberedName == Ui.Text.DisplayPrefix + "4", "Windows display number, independent of DXGI output");
         var fast = new Display { Width = 2560, Height = 1440, Numerator = 144, Nvidia = true };
         var slow = new Display { Width = 1920, Height = 1080, Numerator = 30, Nvidia = true };
         var frac = new Display { Width = 1920, Height = 1080, Numerator = 60000, Denominator = 1001, Nvidia = true };
@@ -142,6 +151,22 @@ class Test
               Screenshot.OutputSize(large, native) == new Size(5120, 2880) &&
               Screenshot.OutputSize(wide, native) == new Size(5120, 1440) &&
               fast.WithLimits(native).VideoWidth == 1920, "native photo does not change video limits");
+        var hd = new Preferences { Quality = Preferences.High };
+        var high = fast.WithLimits(hd);
+        var ultra = fast.WithLimits(new Preferences { Quality = Preferences.Ultra });
+        Check(high.MaxMbps == 50 && fast.WithLimits(defaults).MaxMbps == 28 && ultra.MaxMbps == 80 &&
+              high.Rate == "60" && high.VideoWidth == 2560 && !high.SameCapture(ultra) &&
+              high.SameCapture(fast.WithLimits(hd.Copy())), "1440p quality and encoder restart");
+        hd.ResolutionLimit = 1080;
+        var reduced = fast.WithLimits(hd);
+        Check(reduced.PeakMbps(Preferences.Standard) == 17 && reduced.MaxMbps == 30 &&
+              reduced.PeakMbps(Preferences.Ultra) == 50 &&
+              Screenshot.OutputSize(fast, hd) == new Size(1920, 1080), "1080p quality uses output size");
+        hd.FrameRateLimit = 30;
+        Check(fast.WithLimits(hd).MaxMbps == 22, "quality follows frame rate");
+        Check(new Ui(0x0804).QualityName(Preferences.High) == "高清" &&
+              new Ui(0x0409).QualityName(Preferences.Ultra) == "Ultra", "quality labels");
+        Console.WriteLine("Quality presets, upgrades, limits and persistence passed");
         var onlyFps = fast.WithLimits(new Preferences { FrameRateLimit = 24 });
         Check(onlyFps.VideoWidth == 2560 && onlyFps.Rate == "24" && onlyFps.Filter.Contains("framerate=24"),
               "fps only");

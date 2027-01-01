@@ -476,7 +476,8 @@ partial class Tray : Form
             {
                 if (last == 0)
                     Engine.Log("buffer ready " + width + "x" + height + " " + selectedScreen.FpsText + " fps, replay " +
-                               options.ReplayMinutes + " min");
+                               options.ReplayMinutes + " min, " + Ui.Text.QualityName(selectedScreen.Quality) +
+                               ", max " + selectedScreen.MaxMbps + " Mbps");
                 last = seq;
                 failed = false;
                 UpdateCaptureStatus();

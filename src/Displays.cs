@@ -7,6 +7,10 @@ using System.Runtime.InteropServices;
 sealed class Display
 {
     public string Id, Label, DeviceName;
+    public string NumberedName
+    {
+        get { return DeviceName.Replace(@"\\.\DISPLAY", Ui.Text.DisplayPrefix); }
+    }
     public int Left, Top, Width, Height, Adapter, Output;
     public bool Primary, Nvidia;
     public string DeviceArgs
@@ -19,9 +23,11 @@ sealed class Display
     public const int DefaultFps = 60, MaxFps = 120;
     public static readonly int[] FrameRates = { MaxFps, DefaultFps, 50, 30, 24 };
     int shortEdge = 2160, maxFps = MaxFps;
+    public int Quality { get; private set; }
     public Display WithLimits(Preferences prefs)
     {
         var result = (Display)MemberwiseClone();
+        result.Quality = prefs.Quality;
         int size = prefs.ResolutionLimit, fps = prefs.FrameRateLimit;
         result.shortEdge =
             (size == 720 || size == 1080 || size == 1440) && size <= Math.Min(Width, Height) ? size : 2160;
@@ -74,13 +80,17 @@ sealed class Display
             return Math.Max(2, Math.Min(Height / 2, (int)Math.Round(Height *Ratio / 2)) * 2);
         }
     }
-    public int Mbps
+    // VBR ceilings at 60 fps, indexed by output pixels, then by recording quality.
+    static readonly int[,] peakRates = { { 10, 16, 26 }, { 17, 30, 50 }, { 28, 50, 80 }, { 54, 90, 140 } };
+    public int PeakMbps(int quality)
     {
-        get {
-            long pixels = (long)VideoWidth * VideoHeight;
-            int target = pixels > 3686400? 50 : pixels > 2073600? 26 : pixels > 921600? 16 : 9;
-            return (int)Math.Ceiling(target * Math.Sqrt(Math.Max(15, Fps) / 60.0));
-        }
+        long pixels = (long)VideoWidth * VideoHeight;
+        int size = pixels > 3686400 ? 3 : pixels > 2073600 ? 2 : pixels > 921600 ? 1 : 0;
+        return (int)Math.Ceiling(peakRates[size, quality] * Math.Sqrt(Math.Max(15, Fps) / 60.0));
+    }
+    public int MaxMbps
+    {
+        get { return PeakMbps(Quality); }
     }
 
     // QueryDisplayConfig preserves fractional refresh rates such as 60000/1001.
@@ -216,7 +226,37 @@ sealed class Display
         Marshal.ThrowExceptionForHR(hr);
         return true;
     }
+    // The tray is system-DPI aware. Only display enumeration and GDI screen capture
+    // need physical desktop coordinates on monitors with different scale factors.
+    [DllImport("user32.dll")]
+    static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    public static T InPhysicalPixels<T>(Func<T> action)
+    {
+        IntPtr previous = IntPtr.Zero;
+        try
+        {
+            // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE (Windows 10 1607+).
+            previous = SetThreadDpiAwarenessContext(new IntPtr(-3));
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Earlier Windows 10 builds do not support per-thread DPI contexts.
+        }
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            if (previous != IntPtr.Zero)
+                SetThreadDpiAwarenessContext(previous);
+        }
+    }
     public static List<Display> All()
+    {
+        return InPhysicalPixels(EnumerateDisplays);
+    }
+    static List<Display> EnumerateDisplays()
     {
         var result = new List<Display>();
         var rates = RefreshRates();
@@ -253,8 +293,8 @@ sealed class Display
                                                        Id = string.IsNullOrEmpty(m.Path) ? d.Name : m.Path };
                             screen.MonitorHandle = d.Monitor.ToInt64();
                             screen.SetRefresh(d.Name, rates);
-                            screen.Label = d.Name.Replace(@"\\.\DISPLAY", Ui.Text.DisplayPrefix) + " · " + screen.Width + "×" +
-                                           screen.Height + (screen.Primary ? Ui.Text.PrimarySuffix : "");
+                            screen.Label = screen.NumberedName + " · " + screen.Width + "×" + screen.Height +
+                                           (screen.Primary ? Ui.Text.PrimarySuffix : "");
                             result.Add(screen);
                         }
                         finally
@@ -285,7 +325,7 @@ sealed class Display
         return other != null && Id == other.Id && MonitorHandle == other.MonitorHandle &&
                Adapter == other.Adapter && Output == other.Output && Width == other.Width &&
                Height == other.Height && Rate == other.Rate && VideoWidth == other.VideoWidth &&
-               VideoHeight == other.VideoHeight;
+               VideoHeight == other.VideoHeight && Quality == other.Quality;
     }
 
     public static Display Select(IEnumerable<Display> screens, string id)

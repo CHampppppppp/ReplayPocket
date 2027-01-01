@@ -21,6 +21,13 @@ public sealed class Preferences
 
     // Zero uses the native resolution (up to 4K) and caps capture at 60 fps.
     public int ResolutionLimit = 0, FrameRateLimit = 0;
+    public const int Standard = 0, High = 1, Ultra = 2;
+    int quality = Standard;
+    public int Quality
+    {
+        get { return quality; }
+        set { quality = value >= Standard && value <= Ultra ? value : Standard; }
+    }
     public bool Playback = true, Microphone = false;
     public string ScreenId = "", InputId = "", OutputId = "", DirectoryPath = "";
     public string Folder

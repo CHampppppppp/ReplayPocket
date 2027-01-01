@@ -204,17 +204,20 @@ sealed class Engine
             input = screen.DeviceArgs + input;
         string video = test ? "testsrc2=size=" + screen.VideoWidth + "x" + screen.VideoHeight + ":rate=" + screen.Rate
                             : screen.Filter;
-        int rate = screen.Mbps;
+        int peak = screen.MaxMbps;
+        // Keep the short GOP and independent replay segments for every preset.
+        string preset = screen.Quality == Preferences.Ultra ? "p5 -tune hq" :
+                        screen.Quality == Preferences.High ? "p4 -tune hq" : "p3 -tune ll";
+        int cq = screen.Quality == Preferences.Ultra ? 13 : screen.Quality == Preferences.High ? 15 : 17;
         // Two surfaces cover normal recording. Keep an extra frame in flight at
         // high refresh rates, where throughput matters more than queue latency.
         int surfaces = screen.Fps > 60 ? 3 : 2;
-        int peak = rate + (rate + 15) / 16;
         int gop = (int)Math.Ceiling(screen.Fps * ReplayWindow.SegmentSeconds);
         string args =
             input + "-filter_complex_threads 2 -filter_complex \"" + video + "[v]\" -map \"[v]\" " +
             (audio ? "-map 0:a -c:a aac -ac 2 -ar 48000 -b:a 192k " : "-an ") +
-            "-c:v h264_nvenc -preset p3 -tune ll -multipass disabled -rc-lookahead 0 -surfaces " + surfaces +
-            " -delay " + (surfaces - 1) + " -rc vbr -cq 17 -b:v 0 -maxrate " + peak + "M -bufsize " + (rate * 2) +
+            "-c:v h264_nvenc -preset " + preset + " -multipass disabled -rc-lookahead 0 -surfaces " + surfaces +
+            " -delay " + (surfaces - 1) + " -rc vbr -cq " + cq + " -b:v 0 -maxrate " + peak + "M -bufsize " + (peak * 2) +
             "M -g " + gop + " -bf 0 -forced-idr 1 -force_key_frames \"expr:gte(t,n_forced*" +
             ReplayWindow.SegmentSeconds + ")\" -r " + screen.Rate + " -fps_mode cfr " +
             "-f segment -segment_format mpegts -segment_format_options mpegts_flags=+initial_discontinuity " +

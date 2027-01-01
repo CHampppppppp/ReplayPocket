@@ -17,6 +17,11 @@ static class Screenshot
 
     public static Bitmap Capture(Display display)
     {
+        return Display.InPhysicalPixels(() => CapturePixels(display));
+    }
+
+    static Bitmap CapturePixels(Display display)
+    {
         var frame = new Bitmap(display.Width, display.Height, PixelFormat.Format32bppRgb);
         try
         {

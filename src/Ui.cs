@@ -156,6 +156,19 @@ sealed class Ui
     public string ChangeLocation { get { return Chinese ? "更改位置…" : "Change folder…"; } }
     public string Screen { get { return Chinese ? "屏幕" : "Display"; } }
     public string Resolution { get { return Chinese ? "分辨率" : "Resolution"; } }
+    public string Quality { get { return Chinese ? "画质" : "Quality"; } }
+    public string QualityName(int value)
+    {
+        if (value == Preferences.Ultra)
+            return Chinese ? "极致" : "Ultra";
+        if (value == Preferences.High)
+            return Chinese ? "高清" : "High";
+        return Chinese ? "标准" : "Standard";
+    }
+    public string RateLimit(int mbps)
+    {
+        return Chinese ? "最高 " + mbps + " Mbps" : "Up to " + mbps + " Mbps";
+    }
     public string FrameRate { get { return Chinese ? "帧率" : "Frame rate"; } }
     public string Length { get { return Chinese ? "回放时长" : "Replay length"; } }
     public string SliderHelp
